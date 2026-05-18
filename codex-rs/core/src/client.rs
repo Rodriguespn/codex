@@ -71,7 +71,6 @@ use codex_login::default_client::build_reqwest_client;
 use codex_login::default_client::build_reqwest_client_for_identity;
 use codex_login::default_client::default_headers;
 use codex_login::default_client::default_headers_for_identity;
-use codex_login::default_client::scoped_client_identity;
 use codex_otel::SessionTelemetry;
 use codex_otel::current_span_w3c_trace_context;
 
@@ -353,7 +352,7 @@ impl ModelClient {
                 attestation_provider,
                 disable_websockets: AtomicBool::new(false),
                 cached_websocket_session: StdMutex::new(WebsocketSession::default()),
-                client_identity: StdMutex::new(scoped_client_identity()),
+                client_identity: StdMutex::new(None),
             }),
         }
     }
@@ -390,6 +389,14 @@ impl ModelClient {
         *guard = client_identity;
     }
 
+    fn client_identity(&self) -> Option<ClientIdentity> {
+        self.state
+            .client_identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     pub(crate) fn advance_window_generation(&self) {
         self.state.window_generation.fetch_add(1, Ordering::Relaxed);
         self.store_cached_websocket_session(WebsocketSession::default());
@@ -411,26 +418,14 @@ impl ModelClient {
     }
 
     pub(crate) fn default_headers(&self) -> ApiHeaderMap {
-        let identity = self
-            .state
-            .client_identity
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        match identity {
+        match self.client_identity() {
             Some(identity) => default_headers_for_identity(&identity),
             None => default_headers(),
         }
     }
 
     fn build_reqwest_client(&self) -> reqwest::Client {
-        let identity = self
-            .state
-            .client_identity
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        match identity {
+        match self.client_identity() {
             Some(identity) => build_reqwest_client_for_identity(&identity),
             None => build_reqwest_client(),
         }

@@ -32,7 +32,6 @@ use codex_core_plugins::PluginsManager;
 use codex_features::Feature;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
-use codex_login::default_client::originator;
 use codex_mcp::CODEX_APPS_MCP_SERVER_NAME;
 use codex_mcp::McpConnectionManager;
 use codex_mcp::McpRuntimeEnvironment;
@@ -86,18 +85,10 @@ pub struct AccessibleConnectorsStatus {
 
 pub async fn list_accessible_connectors_from_mcp_tools(
     config: &Config,
-) -> anyhow::Result<Vec<AppInfo>> {
-    let originator_value = originator().value;
-    list_accessible_connectors_from_mcp_tools_with_originator(config, originator_value.as_str())
-        .await
-}
-
-pub(crate) async fn list_accessible_connectors_from_mcp_tools_with_originator(
-    config: &Config,
     originator_value: &str,
 ) -> anyhow::Result<Vec<AppInfo>> {
     Ok(
-        list_accessible_connectors_from_mcp_tools_with_options_and_status_with_originator(
+        list_accessible_connectors_from_mcp_tools_with_options_and_status(
             config,
             /*force_refetch*/ false,
             originator_value,
@@ -151,17 +142,6 @@ pub(crate) async fn list_tool_suggest_discoverable_tools_with_auth(
 
 pub async fn list_cached_accessible_connectors_from_mcp_tools(
     config: &Config,
-) -> Option<Vec<AppInfo>> {
-    let originator_value = originator().value;
-    list_cached_accessible_connectors_from_mcp_tools_with_originator(
-        config,
-        originator_value.as_str(),
-    )
-    .await
-}
-
-pub(crate) async fn list_cached_accessible_connectors_from_mcp_tools_with_originator(
-    config: &Config,
     originator_value: &str,
 ) -> Option<Vec<AppInfo>> {
     let auth_manager =
@@ -183,6 +163,7 @@ pub(crate) fn refresh_accessible_connectors_cache_from_mcp_tools(
     config: &Config,
     auth: Option<&CodexAuth>,
     mcp_tools: &[ToolInfo],
+    originator_value: &str,
 ) {
     if !config.features.enabled(Feature::Apps) {
         return;
@@ -191,7 +172,7 @@ pub(crate) fn refresh_accessible_connectors_cache_from_mcp_tools(
     let cache_key = accessible_connectors_cache_key(config, auth);
     let accessible_connectors = codex_connectors::filter::filter_disallowed_connectors(
         accessible_connectors_from_mcp_tools(mcp_tools),
-        originator().value.as_str(),
+        originator_value,
     );
     write_cached_accessible_connectors(cache_key, &accessible_connectors);
 }
@@ -199,23 +180,10 @@ pub(crate) fn refresh_accessible_connectors_cache_from_mcp_tools(
 pub async fn list_accessible_connectors_from_mcp_tools_with_options(
     config: &Config,
     force_refetch: bool,
-) -> anyhow::Result<Vec<AppInfo>> {
-    let originator_value = originator().value;
-    list_accessible_connectors_from_mcp_tools_with_options_with_originator(
-        config,
-        force_refetch,
-        originator_value.as_str(),
-    )
-    .await
-}
-
-pub(crate) async fn list_accessible_connectors_from_mcp_tools_with_options_with_originator(
-    config: &Config,
-    force_refetch: bool,
     originator_value: &str,
 ) -> anyhow::Result<Vec<AppInfo>> {
     Ok(
-        list_accessible_connectors_from_mcp_tools_with_options_and_status_with_originator(
+        list_accessible_connectors_from_mcp_tools_with_options_and_status(
             config,
             force_refetch,
             originator_value,
@@ -226,19 +194,6 @@ pub(crate) async fn list_accessible_connectors_from_mcp_tools_with_options_with_
 }
 
 pub async fn list_accessible_connectors_from_mcp_tools_with_options_and_status(
-    config: &Config,
-    force_refetch: bool,
-) -> anyhow::Result<AccessibleConnectorsStatus> {
-    let originator_value = originator().value;
-    list_accessible_connectors_from_mcp_tools_with_options_and_status_with_originator(
-        config,
-        force_refetch,
-        originator_value.as_str(),
-    )
-    .await
-}
-
-pub(crate) async fn list_accessible_connectors_from_mcp_tools_with_options_and_status_with_originator(
     config: &Config,
     force_refetch: bool,
     originator_value: &str,
@@ -252,7 +207,7 @@ pub(crate) async fn list_accessible_connectors_from_mcp_tools_with_options_and_s
     )?;
     let environment_manager =
         EnvironmentManager::from_codex_home(config.codex_home.clone(), local_runtime_paths).await?;
-    list_accessible_connectors_from_mcp_tools_with_environment_manager_and_originator(
+    list_accessible_connectors_from_mcp_tools_with_environment_manager(
         config,
         force_refetch,
         &environment_manager,
@@ -262,21 +217,6 @@ pub(crate) async fn list_accessible_connectors_from_mcp_tools_with_options_and_s
 }
 
 pub async fn list_accessible_connectors_from_mcp_tools_with_environment_manager(
-    config: &Config,
-    force_refetch: bool,
-    environment_manager: &EnvironmentManager,
-) -> anyhow::Result<AccessibleConnectorsStatus> {
-    let originator_value = originator().value;
-    list_accessible_connectors_from_mcp_tools_with_environment_manager_and_originator(
-        config,
-        force_refetch,
-        environment_manager,
-        originator_value.as_str(),
-    )
-    .await
-}
-
-pub(crate) async fn list_accessible_connectors_from_mcp_tools_with_environment_manager_and_originator(
     config: &Config,
     force_refetch: bool,
     environment_manager: &EnvironmentManager,

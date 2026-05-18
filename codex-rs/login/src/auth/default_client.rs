@@ -46,10 +46,41 @@ pub struct Originator {
     pub header_value: HeaderValue,
 }
 
+impl Originator {
+    pub fn from_value(value: String) -> Result<Self, SetOriginatorError> {
+        HeaderValue::from_str(&value)
+            .map(|header_value| Self {
+                value,
+                header_value,
+            })
+            .map_err(|_| SetOriginatorError::InvalidHeaderValue)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ClientIdentity {
     pub originator: Originator,
     pub user_agent_suffix: Option<String>,
+}
+
+impl ClientIdentity {
+    pub fn from_parts(
+        originator_value: String,
+        user_agent_suffix: Option<String>,
+    ) -> Result<Self, SetOriginatorError> {
+        Ok(Self {
+            originator: Originator::from_value(originator_value)?,
+            user_agent_suffix,
+        })
+    }
+
+    pub fn from_app_server_client(
+        name: String,
+        version: Option<String>,
+    ) -> Result<Self, SetOriginatorError> {
+        let user_agent_suffix = version.map(|version| format!("{name}; {version}"));
+        Self::from_parts(name, user_agent_suffix)
+    }
 }
 
 tokio::task_local! {
@@ -85,25 +116,6 @@ fn get_originator_value(provided: Option<String>) -> Originator {
             }
         }
     }
-}
-
-pub fn originator_from_value(value: String) -> Result<Originator, SetOriginatorError> {
-    HeaderValue::from_str(&value)
-        .map(|header_value| Originator {
-            value,
-            header_value,
-        })
-        .map_err(|_| SetOriginatorError::InvalidHeaderValue)
-}
-
-pub fn client_identity_from_parts(
-    originator_value: String,
-    user_agent_suffix: Option<String>,
-) -> Result<ClientIdentity, SetOriginatorError> {
-    Ok(ClientIdentity {
-        originator: originator_from_value(originator_value)?,
-        user_agent_suffix,
-    })
 }
 
 pub fn set_default_originator(value: String) -> Result<(), SetOriginatorError> {
@@ -166,6 +178,19 @@ where
     SCOPED_CLIENT_IDENTITY.scope(identity, future).await
 }
 
+pub async fn with_optional_client_identity<F>(
+    identity: Option<ClientIdentity>,
+    future: F,
+) -> F::Output
+where
+    F: Future,
+{
+    match identity {
+        Some(identity) => with_client_identity(identity, future).await,
+        None => future.await,
+    }
+}
+
 pub fn is_first_party_originator(originator_value: &str) -> bool {
     originator_value == DEFAULT_ORIGINATOR
         || originator_value == "codex-tui"
@@ -194,7 +219,7 @@ pub fn get_codex_user_agent_for_identity(identity: &ClientIdentity) -> String {
     get_codex_user_agent_for_originator(&identity.originator, identity.user_agent_suffix.as_deref())
 }
 
-pub fn get_codex_user_agent_for_originator(
+fn get_codex_user_agent_for_originator(
     originator: &Originator,
     user_agent_suffix: Option<&str>,
 ) -> String {
@@ -262,22 +287,15 @@ pub fn create_client() -> CodexHttpClient {
 /// `SSL_CERT_FILE`. The function remains infallible for compatibility with existing call sites, so
 /// a custom-CA or builder failure is logged and falls back to `reqwest::Client::new()`.
 pub fn build_reqwest_client() -> reqwest::Client {
-    try_build_reqwest_client().unwrap_or_else(|error| {
-        tracing::warn!(error = %error, "failed to build default reqwest client");
-        with_chatgpt_cloudflare_cookie_store(reqwest::Client::builder())
-            .build()
-            .unwrap_or_else(|fallback_error| {
-                tracing::warn!(
-                    error = %fallback_error,
-                    "failed to build fallback reqwest client with ChatGPT Cloudflare cookie store"
-                );
-                reqwest::Client::new()
-            })
-    })
+    build_reqwest_client_with_headers(default_headers())
 }
 
 pub fn build_reqwest_client_for_identity(identity: &ClientIdentity) -> reqwest::Client {
-    try_build_reqwest_client_for_identity(identity).unwrap_or_else(|error| {
+    build_reqwest_client_with_headers(default_headers_for_identity(identity))
+}
+
+fn build_reqwest_client_with_headers(headers: HeaderMap) -> reqwest::Client {
+    try_build_reqwest_client_with_headers(headers).unwrap_or_else(|error| {
         tracing::warn!(error = %error, "failed to build default reqwest client");
         with_chatgpt_cloudflare_cookie_store(reqwest::Client::builder())
             .build()
@@ -296,20 +314,13 @@ pub fn build_reqwest_client_for_identity(identity: &ClientIdentity) -> reqwest::
 /// Callers that need a structured CA-loading failure instead of the legacy logged fallback can use
 /// this method directly.
 pub fn try_build_reqwest_client() -> Result<reqwest::Client, BuildCustomCaTransportError> {
-    let mut builder = reqwest::Client::builder().default_headers(default_headers());
-    if is_sandboxed() {
-        builder = builder.no_proxy();
-    }
-    builder = with_chatgpt_cloudflare_cookie_store(builder);
-
-    build_reqwest_client_with_custom_ca(builder)
+    try_build_reqwest_client_with_headers(default_headers())
 }
 
-pub fn try_build_reqwest_client_for_identity(
-    identity: &ClientIdentity,
+fn try_build_reqwest_client_with_headers(
+    headers: HeaderMap,
 ) -> Result<reqwest::Client, BuildCustomCaTransportError> {
-    let mut builder =
-        reqwest::Client::builder().default_headers(default_headers_for_identity(identity));
+    let mut builder = reqwest::Client::builder().default_headers(headers);
     if is_sandboxed() {
         builder = builder.no_proxy();
     }

@@ -9,6 +9,7 @@ use codex_config::types::McpServerConfig;
 use codex_core_plugins::remote::RemotePluginScope;
 use codex_core_plugins::remote::is_valid_remote_plugin_id;
 use codex_core_plugins::remote::validate_remote_plugin_id;
+use codex_login::default_client::originator;
 use codex_mcp::McpOAuthLoginSupport;
 use codex_mcp::oauth_login_support;
 use codex_mcp::should_retry_without_scopes;
@@ -1477,12 +1478,14 @@ impl PluginRequestProcessor {
         }
 
         let environment_manager = self.thread_manager.environment_manager();
+        let originator_value = originator().value;
         let (all_connectors_result, accessible_connectors_result) = tokio::join!(
             connectors::list_all_connectors_with_options(config, /*force_refetch*/ true),
             connectors::list_accessible_connectors_from_mcp_tools_with_environment_manager(
                 config,
                 /*force_refetch*/ true,
-                &environment_manager
+                &environment_manager,
+                &originator_value
             ),
         );
 
@@ -1507,9 +1510,12 @@ impl PluginRequestProcessor {
                     "failed to load accessible apps after plugin install: {err:#}"
                 );
                 (
-                    connectors::list_cached_accessible_connectors_from_mcp_tools(config)
-                        .await
-                        .unwrap_or_default(),
+                    connectors::list_cached_accessible_connectors_from_mcp_tools(
+                        config,
+                        &originator_value,
+                    )
+                    .await
+                    .unwrap_or_default(),
                     false,
                 )
             }
@@ -1767,11 +1773,13 @@ async fn load_plugin_app_summaries(
 
     let plugin_connectors = connectors::connectors_for_plugin_apps(connectors, plugin_apps);
 
+    let originator_value = originator().value;
     let accessible_connectors =
         match connectors::list_accessible_connectors_from_mcp_tools_with_environment_manager(
             config,
             /*force_refetch*/ false,
             environment_manager,
+            &originator_value,
         )
         .await
         {

@@ -506,10 +506,18 @@ impl Session {
         let reasoning_summary = session_configuration
             .model_reasoning_summary
             .unwrap_or(model_info.default_reasoning_summary);
-        let originator = session_configuration
-            .app_server_client_name
-            .clone()
-            .unwrap_or_else(|| originator().value);
+        let app_server_client_metadata = AppServerClientMetadata {
+            client_name: session_configuration.app_server_client_name.clone(),
+            client_version: session_configuration.app_server_client_version.clone(),
+        };
+        let originator = match app_server_client_metadata.client_identity() {
+            Ok(Some(identity)) => identity.originator.value,
+            Ok(None) => originator().value,
+            Err(_) => {
+                tracing::warn!("app-server client name was not a valid originator");
+                originator().value
+            }
+        };
         let session_telemetry = session_telemetry
             .clone()
             .with_model(

@@ -335,6 +335,7 @@ async fn refresh_missing_requested_connectors(
                 &turn.config,
                 auth,
                 &mcp_tools,
+                turn.originator.as_str(),
             );
             Some(accessible_connectors)
         }

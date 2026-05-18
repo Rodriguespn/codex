@@ -52,9 +52,10 @@ pub async fn list_connectors(config: &Config) -> anyhow::Result<Vec<AppInfo>> {
     if !apps_enabled(config).await {
         return Ok(Vec::new());
     }
+    let originator_value = originator().value;
     let (connectors_result, accessible_result) = tokio::join!(
         list_all_connectors(config),
-        list_accessible_connectors_from_mcp_tools(config),
+        list_accessible_connectors_from_mcp_tools(config, &originator_value),
     );
     let connectors = connectors_result?;
     let accessible = accessible_result?;

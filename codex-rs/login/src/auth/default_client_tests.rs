@@ -91,7 +91,7 @@ async fn test_create_client_sets_default_headers() {
 
 #[tokio::test]
 async fn scoped_client_identity_overrides_process_default_headers() {
-    let identity = client_identity_from_parts(
+    let identity = ClientIdentity::from_parts(
         "codex_ios".to_string(),
         Some("codex_ios; 1.2.3".to_string()),
     )

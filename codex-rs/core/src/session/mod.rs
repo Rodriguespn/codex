@@ -61,7 +61,6 @@ use codex_hooks::HooksConfig;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::auth_env_telemetry::collect_auth_env_telemetry;
-use codex_login::default_client::client_identity_from_parts;
 use codex_login::default_client::originator;
 use codex_mcp::McpConnectionManager;
 use codex_mcp::McpRuntimeEnvironment;
@@ -778,20 +777,15 @@ impl Codex {
                 ..Default::default()
             })
             .await?;
-        let client_identity = match app_server_client_name {
-            Some(name) => {
-                let user_agent_suffix =
-                    app_server_client_version.map(|version| format!("{name}; {version}"));
-                match client_identity_from_parts(name, user_agent_suffix) {
-                    Ok(identity) => Some(identity),
-                    Err(_) => {
-                        tracing::warn!("app-server client name was not a valid originator");
-                        None
-                    }
-                }
-            }
-            None => None,
-        };
+        let client_identity = AppServerClientMetadata {
+            client_name: app_server_client_name,
+            client_version: app_server_client_version,
+        }
+        .client_identity()
+        .unwrap_or_else(|_| {
+            tracing::warn!("app-server client name was not a valid originator");
+            None
+        });
         self.session
             .services
             .model_client

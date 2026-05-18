@@ -1,4 +1,5 @@
 use super::*;
+use codex_login::default_client::originator;
 
 #[derive(Clone)]
 pub(crate) struct AppsRequestProcessor {
@@ -112,8 +113,12 @@ impl AppsRequestProcessor {
             None => 0,
         };
 
+        let originator_value = originator().value;
         let (mut accessible_connectors, mut all_connectors) = tokio::join!(
-            connectors::list_cached_accessible_connectors_from_mcp_tools(&config),
+            connectors::list_cached_accessible_connectors_from_mcp_tools(
+                &config,
+                &originator_value
+            ),
             connectors::list_cached_all_connectors(&config)
         );
         let cached_all_connectors = all_connectors.clone();
@@ -122,12 +127,14 @@ impl AppsRequestProcessor {
 
         let accessible_config = config.clone();
         let accessible_tx = tx.clone();
+        let accessible_originator_value = originator_value.clone();
         tokio::spawn(async move {
             let result =
                 connectors::list_accessible_connectors_from_mcp_tools_with_environment_manager(
                     &accessible_config,
                     force_refetch,
                     &environment_manager,
+                    &accessible_originator_value,
                 )
                 .await
                 .map(|status| status.connectors)

@@ -41,6 +41,7 @@ use codex_core::ThreadManager;
 use codex_features::canonical_feature_for_key;
 use codex_features::feature_for_key;
 use codex_login::AuthManager;
+use codex_login::default_client::originator;
 use codex_model_provider::create_model_provider;
 use codex_plugin::PluginId;
 use codex_protocol::config_types::WebSearchMode;
@@ -214,6 +215,7 @@ impl ConfigRequestProcessor {
 
         let outgoing = Arc::clone(&self.outgoing);
         let environment_manager = self.thread_manager.environment_manager();
+        let originator_value = originator().value;
         tokio::spawn(async move {
             let (all_connectors_result, accessible_connectors_result) = tokio::join!(
                 connectors::list_all_connectors_with_options(&config, /*force_refetch*/ true),
@@ -221,6 +223,7 @@ impl ConfigRequestProcessor {
                     &config,
                     /*force_refetch*/ true,
                     &environment_manager,
+                    &originator_value,
                 ),
             );
             let all_connectors = match all_connectors_result {

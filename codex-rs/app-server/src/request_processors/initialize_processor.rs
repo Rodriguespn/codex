@@ -2,7 +2,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use codex_analytics::AppServerRpcTransport;
-use codex_login::default_client::client_identity_from_parts;
+use codex_login::default_client::ClientIdentity;
 use codex_login::default_client::get_codex_user_agent_for_identity;
 use codex_login::default_client::set_default_client_residency_requirement;
 
@@ -77,10 +77,8 @@ impl InitializeRequestProcessor {
             title: _title,
             version,
         } = params.client_info;
-        let originator = name.clone();
-        let user_agent_suffix = format!("{name}; {version}");
         let client_identity =
-            client_identity_from_parts(originator.clone(), Some(user_agent_suffix)).map_err(
+            ClientIdentity::from_app_server_client(name.clone(), Some(version.clone())).map_err(
                 |_| {
                     invalid_request(format!(
                         "Invalid clientInfo.name: '{name}'. Must be a valid HTTP header value."
@@ -105,7 +103,7 @@ impl InitializeRequestProcessor {
         self.analytics_events_client.track_initialize(
             connection_id.0,
             analytics_initialize_params,
-            originator,
+            name.clone(),
             self.rpc_transport,
         );
         set_default_client_residency_requirement(self.config.enforce_residency.value());

@@ -75,7 +75,7 @@ use codex_login::auth::ExternalAuthRefreshContext;
 use codex_login::auth::ExternalAuthRefreshReason;
 use codex_login::auth::ExternalAuthTokens;
 use codex_login::default_client::ClientIdentity;
-use codex_login::default_client::with_client_identity;
+use codex_login::default_client::with_optional_client_identity;
 use codex_protocol::ThreadId;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::protocol::W3cTraceContext;
@@ -829,10 +829,7 @@ impl MessageProcessor {
                     app_server_client_name,
                     client_version,
                 );
-                let result = match client_identity {
-                    Some(identity) => with_client_identity(identity, request_future).await,
-                    None => request_future.await,
-                };
+                let result = with_optional_client_identity(client_identity, request_future).await;
                 if let Err(error) = result {
                     processor.outgoing.send_error(error_request_id, error).await;
                 }

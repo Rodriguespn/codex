@@ -1,5 +1,7 @@
 use super::*;
 use crate::goals::GoalRuntimeState;
+use codex_login::default_client::ClientIdentity;
+use codex_login::default_client::SetOriginatorError;
 use codex_protocol::SessionId;
 use codex_protocol::config_types::ServiceTier;
 use codex_protocol::permissions::FileSystemPath;
@@ -401,6 +403,15 @@ pub(crate) struct SessionSettingsUpdate {
 pub(crate) struct AppServerClientMetadata {
     pub(crate) client_name: Option<String>,
     pub(crate) client_version: Option<String>,
+}
+
+impl AppServerClientMetadata {
+    pub(crate) fn client_identity(&self) -> Result<Option<ClientIdentity>, SetOriginatorError> {
+        let Some(client_name) = self.client_name.clone() else {
+            return Ok(None);
+        };
+        ClientIdentity::from_app_server_client(client_name, self.client_version.clone()).map(Some)
+    }
 }
 
 impl Session {
@@ -879,6 +890,29 @@ impl Session {
                     thread_store: &thread_extension_data,
                 }).await;
             }
+            let app_server_client_identity = AppServerClientMetadata {
+                client_name: session_configuration.app_server_client_name.clone(),
+                client_version: session_configuration.app_server_client_version.clone(),
+            }
+            .client_identity()
+            .unwrap_or_else(|_| {
+                tracing::warn!("app-server client name was not a valid originator");
+                None
+            });
+            let model_client = ModelClient::new(
+                Some(Arc::clone(&auth_manager)),
+                session_id,
+                thread_id,
+                installation_id.clone(),
+                session_configuration.provider.clone(),
+                session_configuration.session_source.clone(),
+                config.model_verbosity,
+                config.features.enabled(Feature::EnableRequestCompression),
+                config.features.enabled(Feature::RuntimeMetrics),
+                Self::build_model_client_beta_features_header(config.as_ref()),
+                attestation_provider.clone(),
+            );
+            model_client.set_client_identity(app_server_client_identity);
 
             let services = SessionServices {
                 // Initialize the MCP connection manager with an uninitialized
@@ -928,19 +962,7 @@ impl Session {
                 live_thread: live_thread_init.as_ref().cloned(),
                 thread_store: Arc::clone(&thread_store),
                 attestation_provider: attestation_provider.clone(),
-                model_client: ModelClient::new(
-                    Some(Arc::clone(&auth_manager)),
-                    session_id,
-                    thread_id,
-                    installation_id.clone(),
-                    session_configuration.provider.clone(),
-                    session_configuration.session_source.clone(),
-                    config.model_verbosity,
-                    config.features.enabled(Feature::EnableRequestCompression),
-                    config.features.enabled(Feature::RuntimeMetrics),
-                    Self::build_model_client_beta_features_header(config.as_ref()),
-                    attestation_provider,
-                ),
+                model_client,
                 code_mode_service: crate::tools::code_mode::CodeModeService::new(),
                 environment_manager,
             };
