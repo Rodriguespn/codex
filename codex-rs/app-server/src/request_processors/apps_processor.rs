@@ -1,5 +1,4 @@
 use super::*;
-use codex_login::default_client::originator;
 
 #[derive(Clone)]
 pub(crate) struct AppsRequestProcessor {
@@ -31,8 +30,9 @@ impl AppsRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         params: AppsListParams,
+        client_identity: Option<&ClientIdentity>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.apps_list_inner(request_id, params)
+        self.apps_list_inner(request_id, params, client_identity)
             .await
             .map(|response| response.map(Into::into))
     }
@@ -41,6 +41,7 @@ impl AppsRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         params: AppsListParams,
+        client_identity: Option<&ClientIdentity>,
     ) -> Result<Option<AppsListResponse>, JSONRPCErrorError> {
         let mut config = self.load_latest_config(/*fallback_cwd*/ None).await?;
 
@@ -76,8 +77,17 @@ impl AppsRequestProcessor {
         let request = request_id.clone();
         let outgoing = Arc::clone(&self.outgoing);
         let environment_manager = self.thread_manager.environment_manager();
+        let originator_value = originator_value_for_client_identity(client_identity);
         tokio::spawn(async move {
-            Self::apps_list_task(outgoing, request, params, config, environment_manager).await;
+            Self::apps_list_task(
+                outgoing,
+                request,
+                params,
+                config,
+                environment_manager,
+                originator_value,
+            )
+            .await;
         });
         Ok(None)
     }
@@ -88,8 +98,16 @@ impl AppsRequestProcessor {
         params: AppsListParams,
         config: Config,
         environment_manager: Arc<EnvironmentManager>,
+        originator_value: String,
     ) {
-        let result = Self::apps_list_response(&outgoing, params, config, environment_manager).await;
+        let result = Self::apps_list_response(
+            &outgoing,
+            params,
+            config,
+            environment_manager,
+            originator_value,
+        )
+        .await;
         outgoing.send_result(request_id, result).await;
     }
 
@@ -98,6 +116,7 @@ impl AppsRequestProcessor {
         params: AppsListParams,
         config: Config,
         environment_manager: Arc<EnvironmentManager>,
+        originator_value: String,
     ) -> Result<AppsListResponse, JSONRPCErrorError> {
         let AppsListParams {
             cursor,
@@ -113,7 +132,6 @@ impl AppsRequestProcessor {
             None => 0,
         };
 
-        let originator_value = originator().value;
         let (mut accessible_connectors, mut all_connectors) = tokio::join!(
             connectors::list_cached_accessible_connectors_from_mcp_tools(
                 &config,

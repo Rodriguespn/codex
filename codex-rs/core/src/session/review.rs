@@ -31,7 +31,10 @@ pub(super) async fn spawn_review_thread(
         available_models: &sess
             .services
             .models_manager
-            .list_models(RefreshStrategy::OnlineIfUncached)
+            .list_models(
+                RefreshStrategy::OnlineIfUncached,
+                /*client_identity*/ None,
+            )
             .await,
         features: &review_features,
         image_generation_tool_auth_allowed: image_generation_tool_auth_allowed(Some(

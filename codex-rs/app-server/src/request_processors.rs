@@ -331,6 +331,8 @@ use codex_login::ServerOptions as LoginServerOptions;
 use codex_login::ShutdownHandle;
 use codex_login::auth::login_with_chatgpt_auth_tokens;
 use codex_login::complete_device_code_login;
+use codex_login::default_client::ClientIdentity;
+use codex_login::default_client::originator;
 use codex_login::login_with_api_key;
 use codex_login::request_device_code;
 use codex_login::run_login_server;
@@ -510,6 +512,15 @@ pub(crate) use self::thread_processor::thread_from_stored_thread;
 pub(crate) use self::thread_summary::read_summary_from_rollout;
 #[cfg(test)]
 pub(crate) use self::thread_summary::summary_to_thread;
+
+pub(crate) fn originator_value_for_client_identity(
+    client_identity: Option<&ClientIdentity>,
+) -> String {
+    client_identity.map_or_else(
+        || originator().value,
+        |identity| identity.originator.value.clone(),
+    )
+}
 
 pub(crate) fn build_api_turns_from_rollout_items(items: &[RolloutItem]) -> Vec<Turn> {
     let mut builder = ThreadHistoryBuilder::new();

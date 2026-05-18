@@ -13,7 +13,6 @@ use codex_terminal_detection::user_agent;
 use reqwest::header::HeaderMap;
 use reqwest::header::HeaderValue;
 use reqwest::header::USER_AGENT;
-use std::future::Future;
 use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::RwLock;
@@ -83,10 +82,6 @@ impl ClientIdentity {
     }
 }
 
-tokio::task_local! {
-    static SCOPED_CLIENT_IDENTITY: ClientIdentity;
-}
-
 static ORIGINATOR: LazyLock<RwLock<Option<Originator>>> = LazyLock::new(|| RwLock::new(None));
 static REQUIREMENTS_RESIDENCY: LazyLock<RwLock<Option<ResidencyRequirement>>> =
     LazyLock::new(|| RwLock::new(None));
@@ -142,11 +137,6 @@ pub fn set_default_client_residency_requirement(enforce_residency: Option<Reside
 }
 
 pub fn originator() -> Originator {
-    if let Ok(originator) = SCOPED_CLIENT_IDENTITY.try_with(|identity| identity.originator.clone())
-    {
-        return originator;
-    }
-
     if let Ok(guard) = ORIGINATOR.read()
         && let Some(originator) = guard.as_ref()
     {
@@ -167,30 +157,6 @@ pub fn originator() -> Originator {
     get_originator_value(/*provided*/ None)
 }
 
-pub fn scoped_client_identity() -> Option<ClientIdentity> {
-    SCOPED_CLIENT_IDENTITY.try_with(Clone::clone).ok()
-}
-
-pub async fn with_client_identity<F>(identity: ClientIdentity, future: F) -> F::Output
-where
-    F: Future,
-{
-    SCOPED_CLIENT_IDENTITY.scope(identity, future).await
-}
-
-pub async fn with_optional_client_identity<F>(
-    identity: Option<ClientIdentity>,
-    future: F,
-) -> F::Output
-where
-    F: Future,
-{
-    match identity {
-        Some(identity) => with_client_identity(identity, future).await,
-        None => future.await,
-    }
-}
-
 pub fn is_first_party_originator(originator_value: &str) -> bool {
     originator_value == DEFAULT_ORIGINATOR
         || originator_value == "codex-tui"
@@ -203,10 +169,6 @@ pub fn is_first_party_chat_originator(originator_value: &str) -> bool {
 }
 
 pub fn get_codex_user_agent() -> String {
-    if let Some(identity) = scoped_client_identity() {
-        return get_codex_user_agent_for_identity(&identity);
-    }
-
     let originator = originator();
     let suffix = USER_AGENT_SUFFIX
         .lock()
@@ -330,10 +292,6 @@ fn try_build_reqwest_client_with_headers(
 }
 
 pub fn default_headers() -> HeaderMap {
-    if let Some(identity) = scoped_client_identity() {
-        return default_headers_for_identity(&identity);
-    }
-
     let originator = originator();
     let user_agent = get_codex_user_agent();
     default_headers_for_originator(&originator, Some(user_agent.as_str()))

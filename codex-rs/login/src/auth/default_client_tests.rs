@@ -89,37 +89,32 @@ async fn test_create_client_sets_default_headers() {
     set_default_client_residency_requirement(/*enforce_residency*/ None);
 }
 
-#[tokio::test]
-async fn scoped_client_identity_overrides_process_default_headers() {
+#[test]
+fn client_identity_builds_explicit_headers() {
     let identity = ClientIdentity::from_parts(
         "codex_ios".to_string(),
         Some("codex_ios; 1.2.3".to_string()),
     )
     .expect("identity should be valid");
 
-    with_client_identity(identity, async {
-        assert_eq!(originator().value, "codex_ios");
-
-        let headers = default_headers();
-        assert_eq!(
-            headers
-                .get("originator")
-                .expect("originator header missing")
-                .to_str()
-                .expect("originator should be valid"),
-            "codex_ios"
-        );
-        assert!(
-            headers
-                .get("user-agent")
-                .expect("user-agent header missing")
-                .to_str()
-                .expect("user-agent should be valid")
-                .starts_with("codex_ios/")
-        );
-        assert!(get_codex_user_agent().contains("(codex_ios; 1.2.3)"));
-    })
-    .await;
+    let headers = default_headers_for_identity(&identity);
+    assert_eq!(
+        headers
+            .get("originator")
+            .expect("originator header missing")
+            .to_str()
+            .expect("originator should be valid"),
+        "codex_ios"
+    );
+    assert!(
+        headers
+            .get("user-agent")
+            .expect("user-agent header missing")
+            .to_str()
+            .expect("user-agent should be valid")
+            .starts_with("codex_ios/")
+    );
+    assert!(get_codex_user_agent_for_identity(&identity).contains("(codex_ios; 1.2.3)"));
 }
 
 #[test]

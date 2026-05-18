@@ -68,12 +68,14 @@ impl TurnRequestProcessor {
         params: TurnStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.turn_start_inner(
             request_id,
             params,
             app_server_client_name,
             app_server_client_version,
+            client_identity,
         )
         .await
         .map(|response| Some(response.into()))
@@ -163,8 +165,9 @@ impl TurnRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         params: ReviewStartParams,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.review_start_inner(request_id, params)
+        self.review_start_inner(request_id, params, client_identity)
             .await
             .map(|()| None)
     }
@@ -332,6 +335,7 @@ impl TurnRequestProcessor {
         params: TurnStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<TurnStartResponse, JSONRPCErrorError> {
         if let Err(error) = Self::validate_v2_input_limit(&params.input) {
             self.track_error_response(
@@ -351,6 +355,7 @@ impl TurnRequestProcessor {
             thread.as_ref(),
             app_server_client_name,
             app_server_client_version,
+            client_identity,
         )
         .await
         .inspect_err(|error| {
@@ -603,6 +608,7 @@ impl TurnRequestProcessor {
         thread: &CodexThread,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<(), JSONRPCErrorError> {
         let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
             app_server_client_name.as_deref(),
@@ -612,6 +618,7 @@ impl TurnRequestProcessor {
             .set_app_server_client_info(
                 app_server_client_name,
                 app_server_client_version,
+                client_identity,
                 mcp_elicitations_auto_deny,
             )
             .await
@@ -928,6 +935,7 @@ impl TurnRequestProcessor {
         parent_thread: Arc<CodexThread>,
         review_request: ReviewRequest,
         display_text: &str,
+        client_identity: Option<ClientIdentity>,
     ) -> std::result::Result<(), JSONRPCErrorError> {
         parent_thread.ensure_rollout_materialized().await;
         parent_thread.flush_rollout().await.map_err(|err| {
@@ -966,6 +974,9 @@ impl TurnRequestProcessor {
                 /*thread_source*/ None,
                 /*persist_extended_history*/ false,
                 self.request_trace_context(request_id).await,
+                /*app_server_client_name*/ None,
+                /*app_server_client_version*/ None,
+                client_identity,
             )
             .await
             .map_err(|err| {
@@ -1037,6 +1048,7 @@ impl TurnRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         params: ReviewStartParams,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<(), JSONRPCErrorError> {
         let ReviewStartParams {
             thread_id,
@@ -1064,6 +1076,7 @@ impl TurnRequestProcessor {
                     parent_thread,
                     review_request,
                     &display_text,
+                    client_identity,
                 )
                 .await?;
             }

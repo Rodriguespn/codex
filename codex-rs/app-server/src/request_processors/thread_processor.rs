@@ -1,7 +1,5 @@
 use super::*;
 use crate::error_code::method_not_found;
-use codex_login::default_client::scoped_client_identity;
-use codex_login::default_client::with_optional_client_identity;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
 
@@ -386,6 +384,7 @@ impl ThreadRequestProcessor {
         params: ThreadStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
         request_context: RequestContext,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.thread_start_inner(
@@ -393,6 +392,7 @@ impl ThreadRequestProcessor {
             params,
             app_server_client_name,
             app_server_client_version,
+            client_identity,
             request_context,
         )
         .await
@@ -415,12 +415,14 @@ impl ThreadRequestProcessor {
         params: ThreadResumeParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.thread_resume_inner(
             request_id,
             params,
             app_server_client_name,
             app_server_client_version,
+            client_identity,
         )
         .await
         .map(|()| None)
@@ -432,12 +434,14 @@ impl ThreadRequestProcessor {
         params: ThreadForkParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.thread_fork_inner(
             request_id,
             params,
             app_server_client_name,
             app_server_client_version,
+            client_identity,
         )
         .await
         .map(|()| None)
@@ -693,6 +697,7 @@ impl ThreadRequestProcessor {
         thread: &CodexThread,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<(), JSONRPCErrorError> {
         let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
             app_server_client_name.as_deref(),
@@ -702,6 +707,7 @@ impl ThreadRequestProcessor {
             .set_app_server_client_info(
                 app_server_client_name,
                 app_server_client_version,
+                client_identity,
                 mcp_elicitations_auto_deny,
             )
             .await
@@ -818,6 +824,7 @@ impl ThreadRequestProcessor {
         params: ThreadStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
         request_context: RequestContext,
     ) -> Result<(), JSONRPCErrorError> {
         let ThreadStartParams {
@@ -884,7 +891,6 @@ impl ThreadRequestProcessor {
         let config_manager = self.config_manager.clone();
         let outgoing = Arc::clone(&listener_task_context.outgoing);
         let error_request_id = request_id.clone();
-        let thread_start_client_identity = scoped_client_identity();
         let thread_start_task = Box::pin(async move {
             if let Err(error) = Self::thread_start_task(
                 listener_task_context,
@@ -892,6 +898,7 @@ impl ThreadRequestProcessor {
                 request_id,
                 app_server_client_name,
                 app_server_client_version,
+                client_identity,
                 config,
                 typesafe_overrides,
                 dynamic_tools,
@@ -907,9 +914,6 @@ impl ThreadRequestProcessor {
                 outgoing.send_error(error_request_id, error).await;
             }
         });
-        let thread_start_task = async move {
-            with_optional_client_identity(thread_start_client_identity, thread_start_task).await
-        };
         self.background_tasks
             .spawn(thread_start_task.instrument(request_context.span()));
         Ok(())
@@ -979,6 +983,7 @@ impl ThreadRequestProcessor {
         request_id: ConnectionRequestId,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
         config_overrides: Option<HashMap<String, serde_json::Value>>,
         typesafe_overrides: ConfigOverrides,
         dynamic_tools: Option<Vec<ApiDynamicToolSpec>>,
@@ -1107,6 +1112,9 @@ impl ThreadRequestProcessor {
                 metrics_service_name: service_name,
                 parent_trace: request_trace,
                 environments,
+                app_server_client_name: app_server_client_name.clone(),
+                app_server_client_version: app_server_client_version.clone(),
+                client_identity: client_identity.clone(),
             })
             .instrument(tracing::info_span!(
                 "app_server.thread_start.create_thread",
@@ -1130,6 +1138,7 @@ impl ThreadRequestProcessor {
             thread.as_ref(),
             app_server_client_name,
             app_server_client_version,
+            client_identity,
         )
         .await?;
 
@@ -2313,6 +2322,7 @@ impl ThreadRequestProcessor {
         params: ThreadResumeParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<(), JSONRPCErrorError> {
         if let Ok(thread_id) = ThreadId::from_string(&params.thread_id)
             && self
@@ -2361,6 +2371,7 @@ impl ThreadRequestProcessor {
                 &params,
                 app_server_client_name.clone(),
                 app_server_client_version.clone(),
+                client_identity.clone(),
             )
             .await
         {
@@ -2457,6 +2468,9 @@ impl ThreadRequestProcessor {
                 self.auth_manager.clone(),
                 /*persist_extended_history*/ false,
                 self.request_trace_context(&request_id).await,
+                app_server_client_name.clone(),
+                app_server_client_version.clone(),
+                client_identity.clone(),
             )
             .await
         {
@@ -2470,6 +2484,7 @@ impl ThreadRequestProcessor {
                     codex_thread.as_ref(),
                     app_server_client_name,
                     app_server_client_version,
+                    client_identity,
                 )
                 .await
                 {
@@ -2622,6 +2637,7 @@ impl ThreadRequestProcessor {
         params: &ThreadResumeParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<bool, JSONRPCErrorError> {
         let running_thread = if params.history.is_some() {
             if let Ok(existing_thread_id) = ThreadId::from_string(&params.thread_id)
@@ -2709,6 +2725,7 @@ impl ThreadRequestProcessor {
                 existing_thread.as_ref(),
                 app_server_client_name,
                 app_server_client_version,
+                client_identity,
             )
             .await?;
 
@@ -3010,6 +3027,7 @@ impl ThreadRequestProcessor {
         params: ThreadForkParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        client_identity: Option<ClientIdentity>,
     ) -> Result<(), JSONRPCErrorError> {
         let ThreadForkParams {
             thread_id,
@@ -3122,6 +3140,9 @@ impl ThreadRequestProcessor {
                 thread_source.map(Into::into),
                 /*persist_extended_history*/ false,
                 self.request_trace_context(&request_id).await,
+                app_server_client_name.clone(),
+                app_server_client_version.clone(),
+                client_identity.clone(),
             )
             .await
             .map_err(|err| match err {
@@ -3136,6 +3157,7 @@ impl ThreadRequestProcessor {
             forked_thread.as_ref(),
             app_server_client_name,
             app_server_client_version,
+            client_identity,
         )
         .await?;
 

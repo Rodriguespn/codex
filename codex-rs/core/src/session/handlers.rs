@@ -159,6 +159,7 @@ pub(super) async fn user_input_or_turn_inner(
                     personality,
                     app_server_client_name: None,
                     app_server_client_version: None,
+                    app_server_client_identity: None,
                 },
                 None,
             )
@@ -215,6 +216,7 @@ pub(super) async fn user_input_or_turn_inner(
                     personality,
                     app_server_client_name: None,
                     app_server_client_version: None,
+                    app_server_client_identity: None,
                 },
                 responsesapi_client_metadata,
             )

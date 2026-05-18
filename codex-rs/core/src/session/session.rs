@@ -92,6 +92,7 @@ pub(crate) struct SessionConfiguration {
     pub(super) metrics_service_name: Option<String>,
     pub(super) app_server_client_name: Option<String>,
     pub(super) app_server_client_version: Option<String>,
+    pub(super) app_server_client_identity: Option<ClientIdentity>,
     /// Source of the session (cli, vscode, exec, mcp, ...)
     pub(super) session_source: SessionSource,
     /// Optional analytics source classification for this thread.
@@ -336,6 +337,9 @@ impl SessionConfiguration {
         if let Some(app_server_client_version) = updates.app_server_client_version.clone() {
             next_configuration.app_server_client_version = Some(app_server_client_version);
         }
+        if let Some(app_server_client_identity) = updates.app_server_client_identity.clone() {
+            next_configuration.app_server_client_identity = Some(app_server_client_identity);
+        }
         Ok(next_configuration)
     }
 
@@ -398,8 +402,10 @@ pub(crate) struct SessionSettingsUpdate {
     pub(crate) personality: Option<Personality>,
     pub(crate) app_server_client_name: Option<String>,
     pub(crate) app_server_client_version: Option<String>,
+    pub(crate) app_server_client_identity: Option<ClientIdentity>,
 }
 
+#[derive(Clone)]
 pub(crate) struct AppServerClientMetadata {
     pub(crate) client_name: Option<String>,
     pub(crate) client_version: Option<String>,
@@ -890,15 +896,6 @@ impl Session {
                     thread_store: &thread_extension_data,
                 }).await;
             }
-            let app_server_client_identity = AppServerClientMetadata {
-                client_name: session_configuration.app_server_client_name.clone(),
-                client_version: session_configuration.app_server_client_version.clone(),
-            }
-            .client_identity()
-            .unwrap_or_else(|_| {
-                tracing::warn!("app-server client name was not a valid originator");
-                None
-            });
             let model_client = ModelClient::new(
                 Some(Arc::clone(&auth_manager)),
                 session_id,
@@ -912,7 +909,8 @@ impl Session {
                 Self::build_model_client_beta_features_header(config.as_ref()),
                 attestation_provider.clone(),
             );
-            model_client.set_client_identity(app_server_client_identity);
+            model_client
+                .set_client_identity(session_configuration.app_server_client_identity.clone());
 
             let services = SessionServices {
                 // Initialize the MCP connection manager with an uninitialized

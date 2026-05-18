@@ -6,6 +6,7 @@ use crate::error_code::internal_error;
 use crate::error_code::invalid_request;
 use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
+use crate::request_processors::originator_value_for_client_identity;
 use codex_analytics::AnalyticsEventsClient;
 use codex_app_server_protocol::AppListUpdatedNotification;
 use codex_app_server_protocol::ClientResponsePayload;
@@ -41,7 +42,7 @@ use codex_core::ThreadManager;
 use codex_features::canonical_feature_for_key;
 use codex_features::feature_for_key;
 use codex_login::AuthManager;
-use codex_login::default_client::originator;
+use codex_login::default_client::ClientIdentity;
 use codex_model_provider::create_model_provider;
 use codex_plugin::PluginId;
 use codex_protocol::config_types::WebSearchMode;
@@ -149,7 +150,9 @@ impl ConfigRequestProcessor {
         &self,
         request_id: ConnectionRequestId,
         params: ExperimentalFeatureEnablementSetParams,
+        client_identity: Option<&ClientIdentity>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let originator_value = originator_value_for_client_identity(client_identity);
         let should_refresh_apps_list = params.enablement.get("apps").copied() == Some(true);
         let response = self
             .handle_config_mutation_result(self.set_experimental_feature_enablement(params).await)
@@ -161,7 +164,7 @@ impl ConfigRequestProcessor {
             )
             .await;
         if should_refresh_apps_list {
-            self.refresh_apps_list_after_experimental_feature_enablement_set()
+            self.refresh_apps_list_after_experimental_feature_enablement_set(originator_value)
                 .await;
         }
         Ok(None)
@@ -194,7 +197,10 @@ impl ConfigRequestProcessor {
         Ok(response)
     }
 
-    async fn refresh_apps_list_after_experimental_feature_enablement_set(&self) {
+    async fn refresh_apps_list_after_experimental_feature_enablement_set(
+        &self,
+        originator_value: String,
+    ) {
         let config = match self.load_latest_config(/*fallback_cwd*/ None).await {
             Ok(config) => config,
             Err(error) => {
@@ -215,7 +221,6 @@ impl ConfigRequestProcessor {
 
         let outgoing = Arc::clone(&self.outgoing);
         let environment_manager = self.thread_manager.environment_manager();
-        let originator_value = originator().value;
         tokio::spawn(async move {
             let (all_connectors_result, accessible_connectors_result) = tokio::join!(
                 connectors::list_all_connectors_with_options(&config, /*force_refetch*/ true),
