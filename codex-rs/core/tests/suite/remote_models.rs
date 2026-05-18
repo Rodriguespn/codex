@@ -103,10 +103,7 @@ async fn remote_models_get_model_info_uses_longest_matching_prefix() -> Result<(
     );
 
     manager
-        .list_models(
-            RefreshStrategy::OnlineIfUncached,
-            /*client_identity*/ None,
-        )
+        .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
         .await;
 
     let model_info = manager
@@ -933,10 +930,7 @@ async fn remote_models_do_not_append_removed_builtin_presets() -> Result<()> {
     );
 
     let available = manager
-        .list_models(
-            RefreshStrategy::OnlineIfUncached,
-            /*client_identity*/ None,
-        )
+        .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
         .await;
     let remote = available
         .iter()
@@ -999,10 +993,7 @@ async fn remote_models_merge_adds_new_high_priority_first() -> Result<()> {
     );
 
     let available = manager
-        .list_models(
-            RefreshStrategy::OnlineIfUncached,
-            /*client_identity*/ None,
-        )
+        .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
         .await;
     assert_eq!(
         available.first().map(|model| model.model.as_str()),
@@ -1051,10 +1042,7 @@ async fn remote_models_merge_replaces_overlapping_model() -> Result<()> {
     );
 
     let available = manager
-        .list_models(
-            RefreshStrategy::OnlineIfUncached,
-            /*client_identity*/ None,
-        )
+        .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
         .await;
     let overridden = available
         .iter()
@@ -1100,10 +1088,7 @@ async fn remote_models_merge_preserves_bundled_models_on_empty_response() -> Res
     );
 
     let available = manager
-        .list_models(
-            RefreshStrategy::OnlineIfUncached,
-            /*client_identity*/ None,
-        )
+        .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
         .await;
     let bundled_slug = bundled_model_slug();
     assert!(
@@ -1222,10 +1207,7 @@ async fn remote_models_hide_picker_only_models() -> Result<()> {
     assert_eq!(selected, bundled_default_model_slug());
 
     let available = manager
-        .list_models(
-            RefreshStrategy::OnlineIfUncached,
-            /*client_identity*/ None,
-        )
+        .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
         .await;
     let hidden = available
         .iter()
@@ -1248,10 +1230,7 @@ async fn wait_for_model_available(manager: &SharedModelsManager, slug: &str) -> 
     loop {
         if let Some(model) = {
             let guard = manager
-                .list_models(
-                    RefreshStrategy::OnlineIfUncached,
-                    /*client_identity*/ None,
-                )
+                .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
                 .await;
             guard.iter().find(|model| model.model == slug).cloned()
         } {

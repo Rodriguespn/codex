@@ -2,7 +2,7 @@ use super::*;
 use crate::SkillLoadOutcome;
 use crate::config::GhostSnapshotConfig;
 use crate::environment_selection::ResolvedTurnEnvironments;
-use codex_login::default_client::originator;
+use codex_login::default_client::Originator;
 use codex_model_provider::SharedModelProvider;
 use codex_model_provider::create_model_provider;
 use codex_protocol::SessionId;
@@ -74,7 +74,7 @@ pub struct TurnContext {
     pub(crate) cwd: AbsolutePathBuf,
     pub(crate) current_date: Option<String>,
     pub(crate) timezone: Option<String>,
-    pub(crate) originator: String,
+    pub(crate) originator: Originator,
     pub(crate) app_server_client_name: Option<String>,
     pub(crate) developer_instructions: Option<String>,
     pub(crate) compact_prompt: Option<String>,
@@ -201,10 +201,7 @@ impl TurnContext {
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
             model_info: &model_info,
             available_models: &models_manager
-                .list_models(
-                    RefreshStrategy::OnlineIfUncached,
-                    /*client_identity*/ None,
-                )
+                .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
                 .await,
             features: &features,
             image_generation_tool_auth_allowed: image_generation_tool_auth_allowed(
@@ -510,19 +507,16 @@ impl Session {
             .model_reasoning_summary
             .unwrap_or(model_info.default_reasoning_summary);
         let originator = session_configuration
-            .app_server_client_identity
-            .as_ref()
-            .map_or_else(
-                || originator().value,
-                |identity| identity.originator.value.clone(),
-            );
+            .app_server_originator
+            .clone()
+            .unwrap_or_else(Originator::process_default);
         let session_telemetry = session_telemetry
             .clone()
             .with_model(
                 session_configuration.collaboration_mode.model(),
                 model_info.slug.as_str(),
             )
-            .with_originator(originator.as_str());
+            .with_originator(originator.value());
         let session_source = session_configuration.session_source.clone();
         let image_generation_tool_auth_allowed =
             image_generation_tool_auth_allowed(auth_manager.as_deref());

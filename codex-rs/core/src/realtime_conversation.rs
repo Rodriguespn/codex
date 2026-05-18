@@ -24,6 +24,7 @@ use codex_app_server_protocol::AuthMode;
 use codex_config::config_toml::RealtimeWsMode;
 use codex_config::config_toml::RealtimeWsVersion;
 use codex_login::CodexAuth;
+use codex_login::default_client::Originator;
 use codex_login::read_openai_api_key_from_env;
 use codex_model_provider_info::ModelProviderInfo;
 use codex_protocol::error::CodexErr;
@@ -228,6 +229,7 @@ struct RealtimeStart {
     extra_headers: Option<HeaderMap>,
     session_config: RealtimeSessionConfig,
     model_client: ModelClient,
+    originator: Originator,
     sdp: Option<String>,
 }
 
@@ -280,6 +282,7 @@ impl RealtimeConversationManager {
             extra_headers,
             session_config,
             model_client,
+            originator,
             sdp,
         } = start;
         let event_parser = session_config.event_parser;
@@ -309,6 +312,7 @@ impl RealtimeConversationManager {
         let (task, sdp) = if let Some(sdp) = sdp {
             let call = model_client
                 .create_realtime_call_with_headers(
+                    &originator,
                     sdp,
                     session_config.clone(),
                     extra_headers.unwrap_or_default(),
@@ -319,7 +323,7 @@ impl RealtimeConversationManager {
                 session_config,
                 call_id: call.call_id,
                 sideband_headers: call.sideband_headers,
-                default_headers: model_client.default_headers(),
+                default_headers: model_client.default_headers(&originator),
                 input_channels,
                 events_tx,
                 handoff_state: handoff.clone(),
@@ -333,7 +337,7 @@ impl RealtimeConversationManager {
                 .connect(
                     session_config,
                     extra_headers.unwrap_or_default(),
-                    model_client.default_headers(),
+                    model_client.default_headers(&originator),
                 )
                 .await
                 .map_err(map_api_error)?;
@@ -789,6 +793,7 @@ async fn handle_start_inner(
         extra_headers,
         session_config,
         model_client: sess.services.model_client.clone(),
+        originator: sess.originator().await,
         sdp,
     };
     let start_output = sess.conversation.start(start).await?;

@@ -652,7 +652,7 @@ pub(super) async fn run_guardian_review_session(
         .models_manager
         .list_models(
             codex_models_manager::manager::RefreshStrategy::Offline,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await;
     let preferred_reasoning_effort = |supports_low: bool, fallback| {

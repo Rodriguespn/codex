@@ -336,7 +336,7 @@ async fn start_thread_rejects_explicit_local_environment_when_default_provider_i
             }],
             app_server_client_name: None,
             app_server_client_version: None,
-            client_identity: None,
+            originator: None,
         })
         .await;
     let err = match result {
@@ -470,7 +470,7 @@ async fn start_thread_keeps_internal_threads_hidden_from_normal_lookups() {
             environments: Vec::new(),
             app_server_client_name: None,
             app_server_client_version: None,
-            client_identity: None,
+            originator: None,
         })
         .await
         .expect("internal thread should start");
@@ -529,7 +529,7 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
             environments: environments.clone(),
             app_server_client_name: None,
             app_server_client_version: None,
-            client_identity: None,
+            originator: None,
         })
         .await
         .expect("start source thread");
@@ -804,7 +804,7 @@ async fn resume_stopped_thread_from_rollout_preserves_thread_source() {
             environments: Vec::new(),
             app_server_client_name: None,
             app_server_client_version: None,
-            client_identity: None,
+            originator: None,
         })
         .await
         .expect("start source thread");
@@ -912,7 +912,7 @@ async fn rollout_path_resume_and_fork_read_history_through_thread_store() {
             /*parent_trace*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await
         .expect("seed rollout path in store");
@@ -991,7 +991,7 @@ async fn new_uses_active_provider_for_model_refresh() {
     );
 
     let _ = manager
-        .list_models(RefreshStrategy::Online, /*client_identity*/ None)
+        .list_models(RefreshStrategy::Online, /*originator*/ None)
         .await;
     assert_eq!(models_mock.requests().len(), 1);
 }
@@ -1222,7 +1222,7 @@ async fn interrupted_fork_snapshot_does_not_synthesize_turn_id_for_legacy_histor
             /*parent_trace*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await
         .expect("create source thread from completed history");
@@ -1339,7 +1339,7 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_id() {
             /*parent_trace*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await
         .expect("create source thread from explicit partial history");
@@ -1433,7 +1433,7 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
             /*parent_trace*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await
         .expect("create source thread from partial history");
@@ -1576,7 +1576,7 @@ async fn resumed_thread_keeps_paused_goal_paused() -> anyhow::Result<()> {
             /*parent_trace*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await
         .expect("create source thread");

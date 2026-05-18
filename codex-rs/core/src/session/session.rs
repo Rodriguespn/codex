@@ -1,7 +1,6 @@
 use super::*;
 use crate::goals::GoalRuntimeState;
-use codex_login::default_client::ClientIdentity;
-use codex_login::default_client::SetOriginatorError;
+use codex_login::default_client::Originator;
 use codex_protocol::SessionId;
 use codex_protocol::config_types::ServiceTier;
 use codex_protocol::permissions::FileSystemPath;
@@ -92,7 +91,7 @@ pub(crate) struct SessionConfiguration {
     pub(super) metrics_service_name: Option<String>,
     pub(super) app_server_client_name: Option<String>,
     pub(super) app_server_client_version: Option<String>,
-    pub(super) app_server_client_identity: Option<ClientIdentity>,
+    pub(super) app_server_originator: Option<Originator>,
     /// Source of the session (cli, vscode, exec, mcp, ...)
     pub(super) session_source: SessionSource,
     /// Optional analytics source classification for this thread.
@@ -337,8 +336,8 @@ impl SessionConfiguration {
         if let Some(app_server_client_version) = updates.app_server_client_version.clone() {
             next_configuration.app_server_client_version = Some(app_server_client_version);
         }
-        if let Some(app_server_client_identity) = updates.app_server_client_identity.clone() {
-            next_configuration.app_server_client_identity = Some(app_server_client_identity);
+        if let Some(app_server_originator) = updates.app_server_originator.clone() {
+            next_configuration.app_server_originator = Some(app_server_originator);
         }
         Ok(next_configuration)
     }
@@ -402,21 +401,19 @@ pub(crate) struct SessionSettingsUpdate {
     pub(crate) personality: Option<Personality>,
     pub(crate) app_server_client_name: Option<String>,
     pub(crate) app_server_client_version: Option<String>,
-    pub(crate) app_server_client_identity: Option<ClientIdentity>,
+    pub(crate) app_server_originator: Option<Originator>,
 }
 
 #[derive(Clone)]
 pub(crate) struct AppServerClientMetadata {
     pub(crate) client_name: Option<String>,
     pub(crate) client_version: Option<String>,
+    pub(crate) originator: Option<Originator>,
 }
 
 impl AppServerClientMetadata {
-    pub(crate) fn client_identity(&self) -> Result<Option<ClientIdentity>, SetOriginatorError> {
-        let Some(client_name) = self.client_name.clone() else {
-            return Ok(None);
-        };
-        ClientIdentity::from_app_server_client(client_name, self.client_version.clone()).map(Some)
+    pub(crate) fn originator(&self) -> Option<Originator> {
+        self.originator.clone()
     }
 }
 
@@ -685,7 +682,11 @@ impl Session {
             let auth_mode = auth.map(CodexAuth::auth_mode).map(TelemetryAuthMode::from);
             let account_id = auth.and_then(CodexAuth::get_account_id);
             let account_email = auth.and_then(CodexAuth::get_account_email);
-            let originator = originator().value;
+            let originator = session_configuration
+                .app_server_originator
+                .clone()
+                .unwrap_or_else(Originator::process_default);
+            let originator_value = originator.value().to_string();
             let terminal_type = user_agent();
             let session_model = session_configuration.collaboration_mode.model().to_string();
             let auth_env_telemetry = collect_auth_env_telemetry(
@@ -699,7 +700,7 @@ impl Session {
                 account_id.clone(),
                 account_email.clone(),
                 auth_mode,
-                originator.clone(),
+                originator_value.clone(),
                 config.otel.log_user_prompt,
                 terminal_type.clone(),
                 session_configuration.session_source.clone(),
@@ -713,7 +714,7 @@ impl Session {
                 app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
                 user_account_id: account_id,
                 auth_mode: auth_mode.map(|mode| mode.to_string()),
-                originator: Some(originator),
+                originator: Some(originator_value),
                 user_email: account_email,
                 terminal_type: Some(terminal_type),
                 model: Some(session_model.clone()),
@@ -909,9 +910,6 @@ impl Session {
                 Self::build_model_client_beta_features_header(config.as_ref()),
                 attestation_provider.clone(),
             );
-            model_client
-                .set_client_identity(session_configuration.app_server_client_identity.clone());
-
             let services = SessionServices {
                 // Initialize the MCP connection manager with an uninitialized
                 // instance. It will be replaced with one created via

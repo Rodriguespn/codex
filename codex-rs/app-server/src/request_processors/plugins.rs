@@ -13,6 +13,7 @@ use codex_mcp::McpOAuthLoginSupport;
 use codex_mcp::oauth_login_support;
 use codex_mcp::should_retry_without_scopes;
 use codex_rmcp_client::perform_oauth_login_silent;
+use std::borrow::Cow;
 
 #[derive(Clone)]
 pub(crate) struct PluginRequestProcessor {
@@ -48,6 +49,13 @@ fn plugin_skills_to_info(
             enabled: !disabled_skill_paths.contains(&skill.path_to_skills_md),
         })
         .collect()
+}
+
+fn originator_or_process(originator: Option<&Originator>) -> Cow<'_, Originator> {
+    match originator {
+        Some(originator) => Cow::Borrowed(originator),
+        None => Cow::Owned(Originator::process_default()),
+    }
 }
 
 fn local_plugin_interface_to_info(interface: PluginManifestInterface) -> PluginInterface {
@@ -296,8 +304,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_list(
         &self,
         params: PluginListParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_list_response(params)
+        self.plugin_list_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -305,8 +314,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_installed(
         &self,
         params: PluginInstalledParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_installed_response(params)
+        self.plugin_installed_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -314,9 +324,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_read(
         &self,
         params: PluginReadParams,
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_read_response(params, client_identity)
+        self.plugin_read_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -324,8 +334,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_skill_read(
         &self,
         params: PluginSkillReadParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_skill_read_response(params)
+        self.plugin_skill_read_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -333,8 +344,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_share_save(
         &self,
         params: PluginShareSaveParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_share_save_response(params)
+        self.plugin_share_save_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -342,8 +354,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_share_update_targets(
         &self,
         params: PluginShareUpdateTargetsParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_share_update_targets_response(params)
+        self.plugin_share_update_targets_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -351,8 +364,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_share_list(
         &self,
         params: PluginShareListParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_share_list_response(params)
+        self.plugin_share_list_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -360,8 +374,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_share_checkout(
         &self,
         params: PluginShareCheckoutParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_share_checkout_response(params)
+        self.plugin_share_checkout_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -369,8 +384,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_share_delete(
         &self,
         params: PluginShareDeleteParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_share_delete_response(params)
+        self.plugin_share_delete_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -378,9 +394,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_install(
         &self,
         params: PluginInstallParams,
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_install_response(params, client_identity)
+        self.plugin_install_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -388,8 +404,9 @@ impl PluginRequestProcessor {
     pub(crate) async fn plugin_uninstall(
         &self,
         params: PluginUninstallParams,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.plugin_uninstall_response(params)
+        self.plugin_uninstall_response(params, originator)
             .await
             .map(|response| Some(response.into()))
     }
@@ -466,6 +483,7 @@ impl PluginRequestProcessor {
     async fn plugin_list_response(
         &self,
         params: PluginListParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginListResponse, JSONRPCErrorError> {
         let plugins_manager = self.thread_manager.plugins_manager();
         let PluginListParams {
@@ -579,12 +597,21 @@ impl PluginRequestProcessor {
             remote_sources.push(RemoteMarketplaceSource::SharedWithMe);
         }
         if !remote_sources.is_empty() {
+            let process_originator;
+            let originator = match originator {
+                Some(originator) => originator,
+                None => {
+                    process_originator = Originator::process_default();
+                    &process_originator
+                }
+            };
             let remote_plugin_service_config = RemotePluginServiceConfig {
                 chatgpt_base_url: config.chatgpt_base_url.clone(),
             };
             match codex_core_plugins::remote::fetch_remote_marketplaces(
                 &remote_plugin_service_config,
                 auth.as_ref(),
+                originator,
                 &remote_sources,
             )
             .await
@@ -663,6 +690,7 @@ impl PluginRequestProcessor {
     async fn plugin_installed_response(
         &self,
         params: PluginInstalledParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginInstalledResponse, JSONRPCErrorError> {
         let plugins_manager = self.thread_manager.plugins_manager();
         let PluginInstalledParams {
@@ -716,6 +744,7 @@ impl PluginRequestProcessor {
                 &plugins_input,
                 &remote_installed_plugin_visible_scopes,
                 auth.as_ref(),
+                originator,
             )
             .await,
         );
@@ -812,16 +841,19 @@ impl PluginRequestProcessor {
         plugins_input: &codex_core_plugins::PluginsConfigInput,
         visible_scopes: &[RemotePluginScope],
         auth: Option<&CodexAuth>,
+        originator: Option<&Originator>,
     ) -> Vec<PluginMarketplaceEntry> {
         let remote_marketplaces = if let Some(remote_marketplaces) =
             plugins_manager.build_remote_installed_plugin_marketplaces_from_cache(visible_scopes)
         {
             Ok(remote_marketplaces)
         } else {
+            let originator = originator_or_process(originator);
             plugins_manager
                 .build_and_cache_remote_installed_plugin_marketplaces(
                     plugins_input,
                     auth,
+                    originator.as_ref(),
                     visible_scopes,
                     Some(self.effective_plugins_changed_callback()),
                 )
@@ -850,7 +882,7 @@ impl PluginRequestProcessor {
     async fn plugin_read_response(
         &self,
         params: PluginReadParams,
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Result<PluginReadResponse, JSONRPCErrorError> {
         let plugins_manager = self.thread_manager.plugins_manager();
         let PluginReadParams {
@@ -896,9 +928,11 @@ impl PluginRequestProcessor {
                         let remote_plugin_service_config = RemotePluginServiceConfig {
                             chatgpt_base_url: config.chatgpt_base_url.clone(),
                         };
+                        let request_originator = originator_or_process(originator);
                         match codex_core_plugins::remote::fetch_remote_plugin_share_context(
                             &remote_plugin_service_config,
                             auth.as_ref(),
+                            request_originator.as_ref(),
                             &context.remote_plugin_id,
                         )
                         .await
@@ -943,7 +977,7 @@ impl PluginRequestProcessor {
                     &config,
                     &outcome.plugin.apps,
                     &environment_manager,
-                    client_identity,
+                    originator,
                 )
                 .await;
                 let visible_skills = outcome
@@ -1004,9 +1038,11 @@ impl PluginRequestProcessor {
                     chatgpt_base_url: config.chatgpt_base_url.clone(),
                 };
                 validate_remote_plugin_id(&plugin_name)?;
+                let request_originator = originator_or_process(originator);
                 let remote_detail = codex_core_plugins::remote::fetch_remote_plugin_detail(
                     &remote_plugin_service_config,
                     auth.as_ref(),
+                    request_originator.as_ref(),
                     &remote_marketplace_name,
                     &plugin_name,
                 )
@@ -1025,7 +1061,7 @@ impl PluginRequestProcessor {
                     &config,
                     &plugin_apps,
                     &environment_manager,
-                    client_identity,
+                    Some(request_originator.as_ref()),
                 )
                 .await;
                 remote_plugin_detail_to_info(remote_detail, app_summaries)
@@ -1038,6 +1074,7 @@ impl PluginRequestProcessor {
     async fn plugin_skill_read_response(
         &self,
         params: PluginSkillReadParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginSkillReadResponse, JSONRPCErrorError> {
         let PluginSkillReadParams {
             remote_marketplace_name,
@@ -1062,9 +1099,11 @@ impl PluginRequestProcessor {
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         let remote_skill_detail = codex_core_plugins::remote::fetch_remote_plugin_skill_detail(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             &remote_marketplace_name,
             &remote_plugin_id,
             &skill_name,
@@ -1082,6 +1121,7 @@ impl PluginRequestProcessor {
     async fn plugin_share_save_response(
         &self,
         params: PluginShareSaveParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginShareSaveResponse, JSONRPCErrorError> {
         let (config, auth) = self.load_plugin_share_config_and_auth().await?;
         if !config.features.enabled(Feature::PluginSharing) {
@@ -1115,6 +1155,7 @@ impl PluginRequestProcessor {
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         let access_policy = codex_core_plugins::remote::RemotePluginShareAccessPolicy {
             discoverability: discoverability.map(remote_plugin_share_discoverability),
             share_targets: share_targets.map(remote_plugin_share_targets),
@@ -1122,6 +1163,7 @@ impl PluginRequestProcessor {
         let result = codex_core_plugins::remote::save_remote_plugin_share(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             config.codex_home.as_path(),
             &plugin_path,
             remote_plugin_id.as_deref(),
@@ -1140,6 +1182,7 @@ impl PluginRequestProcessor {
     async fn plugin_share_update_targets_response(
         &self,
         params: PluginShareUpdateTargetsParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginShareUpdateTargetsResponse, JSONRPCErrorError> {
         let (config, auth) = self.load_plugin_share_config_and_auth().await?;
         if !config.features.enabled(Feature::PluginSharing) {
@@ -1158,9 +1201,11 @@ impl PluginRequestProcessor {
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         let result = codex_core_plugins::remote::update_remote_plugin_share_targets(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             &remote_plugin_id,
             remote_plugin_share_targets(share_targets),
             remote_plugin_share_update_discoverability(discoverability),
@@ -1183,14 +1228,17 @@ impl PluginRequestProcessor {
     async fn plugin_share_list_response(
         &self,
         _params: PluginShareListParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginShareListResponse, JSONRPCErrorError> {
         let (config, auth) = self.load_plugin_share_config_and_auth().await?;
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         let data = codex_core_plugins::remote::list_remote_plugin_shares(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             config.codex_home.as_path(),
         )
         .await
@@ -1214,6 +1262,7 @@ impl PluginRequestProcessor {
     async fn plugin_share_checkout_response(
         &self,
         params: PluginShareCheckoutParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginShareCheckoutResponse, JSONRPCErrorError> {
         let (config, auth) = self.load_plugin_share_config_and_auth().await?;
         if !config.features.enabled(Feature::PluginSharing) {
@@ -1227,9 +1276,11 @@ impl PluginRequestProcessor {
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         let result = codex_core_plugins::remote::checkout_remote_plugin_share(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             config.codex_home.as_path(),
             &remote_plugin_id,
         )
@@ -1250,6 +1301,7 @@ impl PluginRequestProcessor {
     async fn plugin_share_delete_response(
         &self,
         params: PluginShareDeleteParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginShareDeleteResponse, JSONRPCErrorError> {
         let (config, auth) = self.load_plugin_share_config_and_auth().await?;
         let PluginShareDeleteParams { remote_plugin_id } = params;
@@ -1260,9 +1312,11 @@ impl PluginRequestProcessor {
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         codex_core_plugins::remote::delete_remote_plugin_share(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             config.codex_home.as_path(),
             &remote_plugin_id,
         )
@@ -1286,7 +1340,7 @@ impl PluginRequestProcessor {
     async fn plugin_install_response(
         &self,
         params: PluginInstallParams,
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Result<PluginInstallResponse, JSONRPCErrorError> {
         let PluginInstallParams {
             marketplace_path,
@@ -1300,7 +1354,7 @@ impl PluginRequestProcessor {
                     .remote_plugin_install_response(
                         remote_marketplace_name,
                         plugin_name,
-                        client_identity,
+                        originator,
                     )
                     .await;
             }
@@ -1359,7 +1413,7 @@ impl PluginRequestProcessor {
                 auth.as_ref().is_some_and(CodexAuth::is_chatgpt_auth),
                 &result.plugin_id.as_key(),
                 &plugin_apps,
-                client_identity,
+                originator,
             )
             .await;
 
@@ -1373,7 +1427,7 @@ impl PluginRequestProcessor {
         &self,
         remote_marketplace_name: String,
         remote_plugin_id: String,
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Result<PluginInstallResponse, JSONRPCErrorError> {
         let config = self.load_latest_config(/*fallback_cwd*/ None).await?;
         if !config.features.enabled(Feature::Plugins) {
@@ -1387,10 +1441,12 @@ impl PluginRequestProcessor {
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         let remote_detail =
             codex_core_plugins::remote::fetch_remote_plugin_detail_with_download_urls(
                 &remote_plugin_service_config,
                 auth.as_ref(),
+                originator.as_ref(),
                 &remote_marketplace_name,
                 &remote_plugin_id,
             )
@@ -1442,6 +1498,7 @@ impl PluginRequestProcessor {
         codex_core_plugins::remote::install_remote_plugin(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             &actual_remote_marketplace_name,
             &remote_plugin_id,
         )
@@ -1475,7 +1532,7 @@ impl PluginRequestProcessor {
                 auth.as_ref().is_some_and(CodexAuth::is_chatgpt_auth),
                 &result.plugin_id.as_key(),
                 &plugin_apps,
-                client_identity,
+                Some(originator.as_ref()),
             )
             .await;
 
@@ -1491,16 +1548,21 @@ impl PluginRequestProcessor {
         is_chatgpt_auth: bool,
         plugin_id: &str,
         plugin_apps: &[codex_plugin::AppConnectorId],
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Vec<AppSummary> {
         if plugin_apps.is_empty() || !config.features.apps_enabled_for_auth(is_chatgpt_auth) {
             return Vec::new();
         }
 
         let environment_manager = self.thread_manager.environment_manager();
-        let originator_value = originator_value_for_client_identity(client_identity);
+        let originator = originator_or_process(originator);
+        let originator_value = originator.value().to_string();
         let (all_connectors_result, accessible_connectors_result) = tokio::join!(
-            connectors::list_all_connectors_with_options(config, /*force_refetch*/ true),
+            connectors::list_all_connectors_with_options_and_originator(
+                config,
+                /*force_refetch*/ true,
+                originator.as_ref(),
+            ),
             connectors::list_accessible_connectors_from_mcp_tools_with_environment_manager(
                 config,
                 /*force_refetch*/ true,
@@ -1516,12 +1578,16 @@ impl PluginRequestProcessor {
                     plugin = plugin_id,
                     "failed to load app metadata after plugin install: {err:#}"
                 );
-                connectors::list_cached_all_connectors(config)
+                connectors::list_cached_all_connectors_with_originator(config, originator.as_ref())
                     .await
                     .unwrap_or_default()
             }
         };
-        let all_connectors = connectors::connectors_for_plugin_apps(all_connectors, plugin_apps);
+        let all_connectors = connectors::connectors_for_plugin_apps_for_originator(
+            all_connectors,
+            plugin_apps,
+            &originator_value,
+        );
         let (accessible_connectors, codex_apps_ready) = match accessible_connectors_result {
             Ok(status) => (status.connectors, status.codex_apps_ready),
             Err(err) => {
@@ -1639,6 +1705,7 @@ impl PluginRequestProcessor {
     async fn plugin_uninstall_response(
         &self,
         params: PluginUninstallParams,
+        originator: Option<&Originator>,
     ) -> Result<PluginUninstallResponse, JSONRPCErrorError> {
         let PluginUninstallParams { plugin_id } = params;
         if codex_plugin::PluginId::parse(&plugin_id).is_err()
@@ -1647,7 +1714,9 @@ impl PluginRequestProcessor {
             return Err(invalid_request("invalid remote plugin id"));
         }
         if is_valid_remote_plugin_id(&plugin_id) {
-            return self.remote_plugin_uninstall_response(plugin_id).await;
+            return self
+                .remote_plugin_uninstall_response(plugin_id, originator)
+                .await;
         }
         let plugins_manager = self.thread_manager.plugins_manager();
 
@@ -1730,6 +1799,7 @@ impl PluginRequestProcessor {
     async fn remote_plugin_uninstall_response(
         &self,
         plugin_id: String,
+        originator: Option<&Originator>,
     ) -> Result<PluginUninstallResponse, JSONRPCErrorError> {
         let config = self.load_latest_config(/*fallback_cwd*/ None).await?;
         if !config.features.enabled(Feature::Plugins) {
@@ -1741,9 +1811,11 @@ impl PluginRequestProcessor {
         let remote_plugin_service_config = RemotePluginServiceConfig {
             chatgpt_base_url: config.chatgpt_base_url.clone(),
         };
+        let originator = originator_or_process(originator);
         let uninstall_result = codex_core_plugins::remote::uninstall_remote_plugin(
             &remote_plugin_service_config,
             auth.as_ref(),
+            originator.as_ref(),
             config.codex_home.to_path_buf(),
             &plugin_id,
         )
@@ -1775,26 +1847,35 @@ async fn load_plugin_app_summaries(
     config: &Config,
     plugin_apps: &[codex_plugin::AppConnectorId],
     environment_manager: &EnvironmentManager,
-    client_identity: Option<&ClientIdentity>,
+    originator: Option<&Originator>,
 ) -> Vec<AppSummary> {
     if plugin_apps.is_empty() {
         return Vec::new();
     }
 
-    let connectors =
-        match connectors::list_all_connectors_with_options(config, /*force_refetch*/ false).await {
-            Ok(connectors) => connectors,
-            Err(err) => {
-                warn!("failed to load app metadata for plugin/read: {err:#}");
-                connectors::list_cached_all_connectors(config)
-                    .await
-                    .unwrap_or_default()
-            }
-        };
+    let originator = originator_or_process(originator);
+    let originator_value = originator.value().to_string();
+    let connectors = match connectors::list_all_connectors_with_options_and_originator(
+        config,
+        /*force_refetch*/ false,
+        originator.as_ref(),
+    )
+    .await
+    {
+        Ok(connectors) => connectors,
+        Err(err) => {
+            warn!("failed to load app metadata for plugin/read: {err:#}");
+            connectors::list_cached_all_connectors_with_originator(config, originator.as_ref())
+                .await
+                .unwrap_or_default()
+        }
+    };
 
-    let plugin_connectors = connectors::connectors_for_plugin_apps(connectors, plugin_apps);
-
-    let originator_value = originator_value_for_client_identity(client_identity);
+    let plugin_connectors = connectors::connectors_for_plugin_apps_for_originator(
+        connectors,
+        plugin_apps,
+        &originator_value,
+    );
     let accessible_connectors =
         match connectors::list_accessible_connectors_from_mcp_tools_with_environment_manager(
             config,

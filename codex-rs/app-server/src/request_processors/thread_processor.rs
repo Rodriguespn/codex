@@ -384,7 +384,7 @@ impl ThreadRequestProcessor {
         params: ThreadStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
         request_context: RequestContext,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.thread_start_inner(
@@ -392,7 +392,7 @@ impl ThreadRequestProcessor {
             params,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
             request_context,
         )
         .await
@@ -415,14 +415,14 @@ impl ThreadRequestProcessor {
         params: ThreadResumeParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.thread_resume_inner(
             request_id,
             params,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         )
         .await
         .map(|()| None)
@@ -434,14 +434,14 @@ impl ThreadRequestProcessor {
         params: ThreadForkParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.thread_fork_inner(
             request_id,
             params,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         )
         .await
         .map(|()| None)
@@ -697,7 +697,7 @@ impl ThreadRequestProcessor {
         thread: &CodexThread,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> Result<(), JSONRPCErrorError> {
         let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
             app_server_client_name.as_deref(),
@@ -707,7 +707,7 @@ impl ThreadRequestProcessor {
             .set_app_server_client_info(
                 app_server_client_name,
                 app_server_client_version,
-                client_identity,
+                originator,
                 mcp_elicitations_auto_deny,
             )
             .await
@@ -824,7 +824,7 @@ impl ThreadRequestProcessor {
         params: ThreadStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
         request_context: RequestContext,
     ) -> Result<(), JSONRPCErrorError> {
         let ThreadStartParams {
@@ -898,7 +898,7 @@ impl ThreadRequestProcessor {
                 request_id,
                 app_server_client_name,
                 app_server_client_version,
-                client_identity,
+                originator,
                 config,
                 typesafe_overrides,
                 dynamic_tools,
@@ -983,7 +983,7 @@ impl ThreadRequestProcessor {
         request_id: ConnectionRequestId,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
         config_overrides: Option<HashMap<String, serde_json::Value>>,
         typesafe_overrides: ConfigOverrides,
         dynamic_tools: Option<Vec<ApiDynamicToolSpec>>,
@@ -1114,7 +1114,7 @@ impl ThreadRequestProcessor {
                 environments,
                 app_server_client_name: app_server_client_name.clone(),
                 app_server_client_version: app_server_client_version.clone(),
-                client_identity: client_identity.clone(),
+                originator: originator.clone(),
             })
             .instrument(tracing::info_span!(
                 "app_server.thread_start.create_thread",
@@ -1138,7 +1138,7 @@ impl ThreadRequestProcessor {
             thread.as_ref(),
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         )
         .await?;
 
@@ -2322,7 +2322,7 @@ impl ThreadRequestProcessor {
         params: ThreadResumeParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> Result<(), JSONRPCErrorError> {
         if let Ok(thread_id) = ThreadId::from_string(&params.thread_id)
             && self
@@ -2371,7 +2371,7 @@ impl ThreadRequestProcessor {
                 &params,
                 app_server_client_name.clone(),
                 app_server_client_version.clone(),
-                client_identity.clone(),
+                originator.clone(),
             )
             .await
         {
@@ -2470,7 +2470,7 @@ impl ThreadRequestProcessor {
                 self.request_trace_context(&request_id).await,
                 app_server_client_name.clone(),
                 app_server_client_version.clone(),
-                client_identity.clone(),
+                originator.clone(),
             )
             .await
         {
@@ -2484,7 +2484,7 @@ impl ThreadRequestProcessor {
                     codex_thread.as_ref(),
                     app_server_client_name,
                     app_server_client_version,
-                    client_identity,
+                    originator,
                 )
                 .await
                 {
@@ -2637,7 +2637,7 @@ impl ThreadRequestProcessor {
         params: &ThreadResumeParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> Result<bool, JSONRPCErrorError> {
         let running_thread = if params.history.is_some() {
             if let Ok(existing_thread_id) = ThreadId::from_string(&params.thread_id)
@@ -2725,7 +2725,7 @@ impl ThreadRequestProcessor {
                 existing_thread.as_ref(),
                 app_server_client_name,
                 app_server_client_version,
-                client_identity,
+                originator,
             )
             .await?;
 
@@ -3027,7 +3027,7 @@ impl ThreadRequestProcessor {
         params: ThreadForkParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> Result<(), JSONRPCErrorError> {
         let ThreadForkParams {
             thread_id,
@@ -3142,7 +3142,7 @@ impl ThreadRequestProcessor {
                 self.request_trace_context(&request_id).await,
                 app_server_client_name.clone(),
                 app_server_client_version.clone(),
-                client_identity.clone(),
+                originator.clone(),
             )
             .await
             .map_err(|err| match err {
@@ -3157,7 +3157,7 @@ impl ThreadRequestProcessor {
             forked_thread.as_ref(),
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         )
         .await?;
 

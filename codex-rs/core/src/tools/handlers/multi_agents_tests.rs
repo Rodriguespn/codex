@@ -2584,7 +2584,7 @@ async fn resume_agent_restores_closed_agent_and_accepts_send_input() {
             /*parent_trace*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await
         .expect("start thread");

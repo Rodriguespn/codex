@@ -246,14 +246,14 @@ impl CodexThread {
         &self,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<codex_login::default_client::ClientIdentity>,
+        originator: Option<codex_login::default_client::Originator>,
         mcp_elicitations_auto_deny: bool,
     ) -> ConstraintResult<()> {
         self.codex
             .set_app_server_client_info(
                 app_server_client_name,
                 app_server_client_version,
-                client_identity,
+                originator,
                 mcp_elicitations_auto_deny,
             )
             .await

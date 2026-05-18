@@ -30,9 +30,9 @@ impl AppsRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         params: AppsListParams,
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.apps_list_inner(request_id, params, client_identity)
+        self.apps_list_inner(request_id, params, originator)
             .await
             .map(|response| response.map(Into::into))
     }
@@ -41,7 +41,7 @@ impl AppsRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         params: AppsListParams,
-        client_identity: Option<&ClientIdentity>,
+        originator: Option<&Originator>,
     ) -> Result<Option<AppsListResponse>, JSONRPCErrorError> {
         let mut config = self.load_latest_config(/*fallback_cwd*/ None).await?;
 
@@ -77,7 +77,9 @@ impl AppsRequestProcessor {
         let request = request_id.clone();
         let outgoing = Arc::clone(&self.outgoing);
         let environment_manager = self.thread_manager.environment_manager();
-        let originator_value = originator_value_for_client_identity(client_identity);
+        let originator = originator
+            .cloned()
+            .unwrap_or_else(Originator::process_default);
         tokio::spawn(async move {
             Self::apps_list_task(
                 outgoing,
@@ -85,7 +87,7 @@ impl AppsRequestProcessor {
                 params,
                 config,
                 environment_manager,
-                originator_value,
+                originator,
             )
             .await;
         });
@@ -98,16 +100,11 @@ impl AppsRequestProcessor {
         params: AppsListParams,
         config: Config,
         environment_manager: Arc<EnvironmentManager>,
-        originator_value: String,
+        originator: Originator,
     ) {
-        let result = Self::apps_list_response(
-            &outgoing,
-            params,
-            config,
-            environment_manager,
-            originator_value,
-        )
-        .await;
+        let result =
+            Self::apps_list_response(&outgoing, params, config, environment_manager, originator)
+                .await;
         outgoing.send_result(request_id, result).await;
     }
 
@@ -116,7 +113,7 @@ impl AppsRequestProcessor {
         params: AppsListParams,
         config: Config,
         environment_manager: Arc<EnvironmentManager>,
-        originator_value: String,
+        originator: Originator,
     ) -> Result<AppsListResponse, JSONRPCErrorError> {
         let AppsListParams {
             cursor,
@@ -132,12 +129,13 @@ impl AppsRequestProcessor {
             None => 0,
         };
 
+        let originator_value = originator.value().to_string();
         let (mut accessible_connectors, mut all_connectors) = tokio::join!(
             connectors::list_cached_accessible_connectors_from_mcp_tools(
                 &config,
                 &originator_value
             ),
-            connectors::list_cached_all_connectors(&config)
+            connectors::list_cached_all_connectors_with_originator(&config, &originator)
         );
         let cached_all_connectors = all_connectors.clone();
 
@@ -161,10 +159,15 @@ impl AppsRequestProcessor {
         });
 
         let all_config = config.clone();
+        let all_originator = originator.clone();
         tokio::spawn(async move {
-            let result = connectors::list_all_connectors_with_options(&all_config, force_refetch)
-                .await
-                .map_err(|err| format!("failed to list apps: {err}"));
+            let result = connectors::list_all_connectors_with_options_and_originator(
+                &all_config,
+                force_refetch,
+                &all_originator,
+            )
+            .await
+            .map_err(|err| format!("failed to list apps: {err}"));
             let _ = tx.send(AppListLoadResult::Directory(result));
         });
 
@@ -175,7 +178,11 @@ impl AppsRequestProcessor {
 
         if accessible_connectors.is_some() || all_connectors.is_some() {
             let merged = connectors::with_app_enabled_state(
-                merge_loaded_apps(all_connectors.as_deref(), accessible_connectors.as_deref()),
+                merge_loaded_apps(
+                    all_connectors.as_deref(),
+                    accessible_connectors.as_deref(),
+                    &originator_value,
+                ),
                 &config,
             );
             if should_send_app_list_updated_notification(
@@ -233,7 +240,11 @@ impl AppsRequestProcessor {
                     accessible_connectors.as_deref()
                 };
             let merged = connectors::with_app_enabled_state(
-                merge_loaded_apps(all_connectors_for_update, accessible_connectors_for_update),
+                merge_loaded_apps(
+                    all_connectors_for_update,
+                    accessible_connectors_for_update,
+                    &originator_value,
+                ),
                 &config,
             );
             if should_send_app_list_updated_notification(
@@ -311,11 +322,17 @@ enum AppListLoadResult {
 fn merge_loaded_apps(
     all_connectors: Option<&[AppInfo]>,
     accessible_connectors: Option<&[AppInfo]>,
+    originator_value: &str,
 ) -> Vec<AppInfo> {
     let all_connectors_loaded = all_connectors.is_some();
     let all = all_connectors.map_or_else(Vec::new, <[AppInfo]>::to_vec);
     let accessible = accessible_connectors.map_or_else(Vec::new, <[AppInfo]>::to_vec);
-    connectors::merge_connectors_with_accessible(all, accessible, all_connectors_loaded)
+    connectors::merge_connectors_with_accessible_for_originator(
+        all,
+        accessible,
+        all_connectors_loaded,
+        originator_value,
+    )
 }
 
 fn should_send_app_list_updated_notification(

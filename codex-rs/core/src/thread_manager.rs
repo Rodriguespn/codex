@@ -24,7 +24,7 @@ use codex_extension_api::ExtensionRegistry;
 use codex_extension_api::empty_extension_registry;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
-use codex_login::default_client::ClientIdentity;
+use codex_login::default_client::Originator;
 use codex_model_provider::create_model_provider;
 use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::OPENAI_PROVIDER_ID;
@@ -185,7 +185,7 @@ pub struct StartThreadOptions {
     pub environments: Vec<TurnEnvironmentSelection>,
     pub app_server_client_name: Option<String>,
     pub app_server_client_version: Option<String>,
-    pub client_identity: Option<ClientIdentity>,
+    pub originator: Option<Originator>,
 }
 
 pub(crate) struct ResumeThreadWithHistoryOptions {
@@ -442,11 +442,11 @@ impl ThreadManager {
     pub async fn list_models(
         &self,
         refresh_strategy: RefreshStrategy,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> Vec<ModelPreset> {
         self.state
             .models_manager
-            .list_models(refresh_strategy, client_identity)
+            .list_models(refresh_strategy, originator)
             .await
     }
 
@@ -584,7 +584,7 @@ impl ThreadManager {
             environments,
             app_server_client_name: None,
             app_server_client_version: None,
-            client_identity: None,
+            originator: None,
         }))
         .await
     }
@@ -616,7 +616,7 @@ impl ThreadManager {
             /*user_shell_override*/ None,
             options.app_server_client_name,
             options.app_server_client_version,
-            options.client_identity,
+            options.originator,
         ))
         .await
     }
@@ -667,7 +667,7 @@ impl ThreadManager {
             parent_trace,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         ))
         .await
     }
@@ -681,7 +681,7 @@ impl ThreadManager {
         parent_trace: Option<W3cTraceContext>,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> CodexResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
@@ -702,7 +702,7 @@ impl ThreadManager {
             /*user_shell_override*/ None,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         ))
         .await
     }
@@ -730,7 +730,7 @@ impl ThreadManager {
             /*user_shell_override*/ Some(user_shell_override),
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         ))
         .await
     }
@@ -762,7 +762,7 @@ impl ThreadManager {
             /*user_shell_override*/ Some(user_shell_override),
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         ))
         .await
     }
@@ -852,7 +852,7 @@ impl ThreadManager {
             parent_trace,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         )
         .await
     }
@@ -886,7 +886,7 @@ impl ThreadManager {
         parent_trace: Option<W3cTraceContext>,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> CodexResult<NewThread>
     where
         S: Into<ForkSnapshot>,
@@ -900,7 +900,7 @@ impl ThreadManager {
             parent_trace,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         )
         .await
     }
@@ -915,7 +915,7 @@ impl ThreadManager {
         parent_trace: Option<W3cTraceContext>,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> CodexResult<NewThread> {
         let interrupted_marker = InterruptedTurnHistoryMarker::from_config(&config);
         let history = fork_history_from_snapshot(snapshot, history, interrupted_marker);
@@ -937,7 +937,7 @@ impl ThreadManager {
             /*user_shell_override*/ None,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         ))
         .await
     }
@@ -1086,7 +1086,7 @@ impl ThreadManagerState {
             /*user_shell_override*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         ))
         .await
     }
@@ -1123,7 +1123,7 @@ impl ThreadManagerState {
             /*user_shell_override*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         ))
         .await
     }
@@ -1161,7 +1161,7 @@ impl ThreadManagerState {
             /*user_shell_override*/ None,
             /*app_server_client_name*/ None,
             /*app_server_client_version*/ None,
-            /*client_identity*/ None,
+            /*originator*/ None,
         ))
         .await
     }
@@ -1183,7 +1183,7 @@ impl ThreadManagerState {
         user_shell_override: Option<crate::shell::Shell>,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> CodexResult<NewThread> {
         Box::pin(self.spawn_thread_with_source(
             config,
@@ -1202,7 +1202,7 @@ impl ThreadManagerState {
             user_shell_override,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
         ))
         .await
     }
@@ -1226,7 +1226,7 @@ impl ThreadManagerState {
         user_shell_override: Option<crate::shell::Shell>,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
     ) -> CodexResult<NewThread> {
         let is_resumed_thread = matches!(&initial_history, InitialHistory::Resumed(_));
         if let InitialHistory::Resumed(resumed) = &initial_history {
@@ -1277,7 +1277,7 @@ impl ThreadManagerState {
             metrics_service_name,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
             inherited_shell_snapshot,
             inherited_exec_policy,
             parent_rollout_thread_trace,

@@ -157,7 +157,7 @@ impl ModelsEndpointClient for TestModelsEndpoint {
     async fn list_models(
         &self,
         _client_version: &str,
-        _client_identity: Option<ClientIdentity>,
+        _originator: Option<Originator>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
         self.fetch_count.fetch_add(1, Ordering::SeqCst);
         let models = self
@@ -352,10 +352,7 @@ async fn refresh_available_models_sorts_by_priority() {
     assert_models_contain(&cached_remote, &remote_models);
 
     let available = manager
-        .list_models(
-            RefreshStrategy::OnlineIfUncached,
-            /*client_identity*/ None,
-        )
+        .list_models(RefreshStrategy::OnlineIfUncached, /*originator*/ None)
         .await;
     let high_idx = available
         .iter()
@@ -739,7 +736,7 @@ impl ModelsEndpointClient for TestAuthAwareModelsEndpoint {
     async fn list_models(
         &self,
         _client_version: &str,
-        _client_identity: Option<ClientIdentity>,
+        _originator: Option<Originator>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
         self.fetch_count.fetch_add(1, Ordering::SeqCst);
         let models = self
@@ -905,7 +902,7 @@ async fn static_manager_reads_latest_auth_mode() {
     );
 
     let chatgpt_models = manager
-        .list_models(RefreshStrategy::Online, /*client_identity*/ None)
+        .list_models(RefreshStrategy::Online, /*originator*/ None)
         .await;
     assert_eq!(
         chatgpt_models
@@ -917,7 +914,7 @@ async fn static_manager_reads_latest_auth_mode() {
 
     auth_manager.set_external_auth(Arc::new(TestExternalApiKeyAuth));
     let api_models = manager
-        .list_models(RefreshStrategy::Online, /*client_identity*/ None)
+        .list_models(RefreshStrategy::Online, /*originator*/ None)
         .await;
 
     assert_eq!(

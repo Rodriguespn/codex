@@ -37,7 +37,7 @@ pub(crate) async fn maybe_prompt_and_install_mcp_dependencies(
     mentioned_skills: &[SkillMetadata],
     elicitation_reviewer: Option<ElicitationReviewerHandle>,
 ) {
-    if !is_first_party_originator(turn_context.originator.as_str()) {
+    if !is_first_party_originator(turn_context.originator.value()) {
         // Only support first-party clients for now.
         return;
     }

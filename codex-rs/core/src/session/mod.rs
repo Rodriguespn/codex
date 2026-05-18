@@ -61,8 +61,7 @@ use codex_hooks::HooksConfig;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::auth_env_telemetry::collect_auth_env_telemetry;
-use codex_login::default_client::ClientIdentity;
-use codex_login::default_client::originator;
+use codex_login::default_client::Originator;
 use codex_mcp::McpConnectionManager;
 use codex_mcp::McpRuntimeEnvironment;
 use codex_mcp::codex_apps_tools_cache_key;
@@ -407,7 +406,7 @@ pub(crate) struct CodexSpawnArgs {
     pub(crate) metrics_service_name: Option<String>,
     pub(crate) app_server_client_name: Option<String>,
     pub(crate) app_server_client_version: Option<String>,
-    pub(crate) client_identity: Option<ClientIdentity>,
+    pub(crate) originator: Option<Originator>,
     pub(crate) inherited_shell_snapshot: Option<Arc<ShellSnapshot>>,
     pub(crate) inherited_exec_policy: Option<Arc<ExecPolicyManager>>,
     /// Parent rollout trace used only to derive fresh spawned child traces.
@@ -474,7 +473,7 @@ impl Codex {
             metrics_service_name,
             app_server_client_name,
             app_server_client_version,
-            client_identity,
+            originator,
             inherited_shell_snapshot,
             user_shell_override,
             inherited_exec_policy,
@@ -543,7 +542,7 @@ impl Codex {
             )
         {
             let _ = models_manager
-                .list_models(refresh_strategy, client_identity.clone())
+                .list_models(refresh_strategy, originator.clone())
                 .await;
         }
         let model = models_manager
@@ -639,7 +638,7 @@ impl Codex {
             metrics_service_name,
             app_server_client_name,
             app_server_client_version,
-            app_server_client_identity: client_identity,
+            app_server_originator: originator,
             session_source,
             thread_source,
             dynamic_tools,
@@ -778,21 +777,17 @@ impl Codex {
         &self,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
-        client_identity: Option<ClientIdentity>,
+        originator: Option<Originator>,
         mcp_elicitations_auto_deny: bool,
     ) -> ConstraintResult<()> {
         self.session
             .update_settings(SessionSettingsUpdate {
                 app_server_client_name: app_server_client_name.clone(),
                 app_server_client_version: app_server_client_version.clone(),
-                app_server_client_identity: client_identity.clone(),
+                app_server_originator: originator.clone(),
                 ..Default::default()
             })
             .await?;
-        self.session
-            .services
-            .model_client
-            .set_client_identity(client_identity);
         let mcp_connection_manager = self.session.services.mcp_connection_manager.read().await;
         mcp_connection_manager.set_elicitations_auto_deny(mcp_elicitations_auto_deny);
         Ok(())
@@ -901,7 +896,17 @@ impl Session {
                 .session_configuration
                 .app_server_client_version
                 .clone(),
+            originator: state.session_configuration.app_server_originator.clone(),
         }
+    }
+
+    pub(crate) async fn originator(&self) -> Originator {
+        let state = self.state.lock().await;
+        state
+            .session_configuration
+            .app_server_originator
+            .clone()
+            .unwrap_or_else(Originator::process_default)
     }
 
     pub(crate) async fn configured_multi_agent_v2_usage_hint_texts(&self) -> Vec<String> {
@@ -3426,6 +3431,7 @@ pub(crate) fn emit_subagent_session_started(
     let AppServerClientMetadata {
         client_name,
         client_version,
+        ..
     } = client_metadata;
     let (Some(client_name), Some(client_version)) = (client_name, client_version) else {
         tracing::warn!("skipping subagent thread analytics: missing inherited client metadata");

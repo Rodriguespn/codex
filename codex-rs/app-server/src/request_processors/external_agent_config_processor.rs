@@ -315,7 +315,7 @@ impl ExternalAgentConfigRequestProcessor {
                 environments,
                 app_server_client_name: None,
                 app_server_client_version: None,
-                client_identity: None,
+                originator: None,
             })
             .await
             .map_err(|err| internal_error(format!("failed to import session: {err}")))?;

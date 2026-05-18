@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app_event::ConnectorsSnapshot;
-use codex_login::default_client::originator;
+use codex_login::default_client::Originator;
 
 #[derive(Debug, Clone, Default)]
 pub(super) enum ConnectorsCacheState {
@@ -49,7 +49,7 @@ impl ChatWidget {
         let config = self.config.clone();
         let environment_manager = Arc::clone(&self.environment_manager);
         let app_event_tx = self.app_event_tx.clone();
-        let originator_value = originator().value;
+        let originator_value = Originator::process_default().value().to_string();
         tokio::spawn(async move {
             let accessible_result =
                 match chatgpt_connectors::list_accessible_connectors_from_mcp_tools_with_environment_manager(

@@ -2,8 +2,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use codex_analytics::AppServerRpcTransport;
-use codex_login::default_client::ClientIdentity;
-use codex_login::default_client::get_codex_user_agent_for_identity;
+use codex_login::default_client::Originator;
+use codex_login::default_client::get_codex_user_agent;
 use codex_login::default_client::set_default_client_residency_requirement;
 
 use super::*;
@@ -77,22 +77,18 @@ impl InitializeRequestProcessor {
             title: _title,
             version,
         } = params.client_info;
-        let client_identity =
-            ClientIdentity::from_app_server_client(name.clone(), Some(version.clone())).map_err(
-                |_| {
-                    invalid_request(format!(
-                        "Invalid clientInfo.name: '{name}'. Must be a valid HTTP header value."
-                    ))
-                },
-            )?;
+        let originator = Originator::from_app_server_client(name.clone(), version.clone())
+            .map_err(|_| {
+                invalid_request(format!(
+                    "Invalid clientInfo.name: '{name}'. Must be a valid HTTP header value."
+                ))
+            })?;
         let codex_home = self.config.codex_home.clone();
         if session
             .initialize(InitializedConnectionSessionState {
                 experimental_api_enabled,
                 opted_out_notification_methods: opt_out_notification_methods.into_iter().collect(),
-                app_server_client_name: name.clone(),
-                client_version: version,
-                client_identity: client_identity.clone(),
+                originator: originator.clone(),
                 request_attestation,
             })
             .is_err()
@@ -108,7 +104,7 @@ impl InitializeRequestProcessor {
         );
         set_default_client_residency_requirement(self.config.enforce_residency.value());
 
-        let user_agent = get_codex_user_agent_for_identity(&client_identity);
+        let user_agent = get_codex_user_agent(&originator);
         let response = InitializeResponse {
             user_agent,
             codex_home,
