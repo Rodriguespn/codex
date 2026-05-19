@@ -2,6 +2,13 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use clap::Parser;
+use codex_app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
+use codex_app_server_client::RemoteAppServerClient;
+use codex_app_server_client::RemoteAppServerConnectArgs;
+use codex_app_server_client::RemoteAppServerEndpoint;
+use codex_app_server_protocol::ClientRequest;
+use codex_app_server_protocol::McpServerRefreshResponse;
+use codex_app_server_protocol::RequestId;
 use codex_core::config::Config;
 use codex_core::config::find_codex_home;
 use codex_core_plugins::ConfiguredMarketplace;
@@ -42,6 +49,9 @@ pub enum PluginSubcommand {
 
     /// Add, list, upgrade, or remove configured plugin marketplaces.
     Marketplace(MarketplaceCli),
+
+    /// Reload Codex's local installed-plugin state from disk/cache and refresh plugin-backed runtime state.
+    Reload(ReloadPluginsArgs),
 
     /// Remove an installed plugin from local config and cache.
     ///
@@ -90,6 +100,14 @@ pub struct RemovePluginArgs {
     #[arg(long = "marketplace", short = 'm', value_name = "MARKETPLACE")]
     marketplace_name: Option<String>,
 }
+
+#[derive(Debug, Parser)]
+#[command(
+    bin_name = "codex plugin reload",
+    about = "Reload Codex's local installed-plugin state from disk/cache",
+    after_help = "What this does:\n  Re-scans Codex's local plugin install/cache directories and refreshes plugin and skill metadata from that local state.\n\nWhat happens next:\n  Updated plugins are available for new threads. Loaded threads queue plugin-backed MCP server refresh and apply it on their next active turn.\n\nNote:\n  `codex plugin reload` uses persisted config and does not support `-c/--config` overrides."
+)]
+pub struct ReloadPluginsArgs;
 
 pub async fn run_plugin_add(
     overrides: Vec<(String, toml::Value)>,
@@ -198,6 +216,51 @@ pub async fn run_plugin_remove(
     println!(
         "Removed plugin `{}` from marketplace `{}`.",
         selection.plugin_name, selection.marketplace_name
+    );
+
+    Ok(())
+}
+
+pub async fn run_plugin_reload(
+    overrides: Vec<(String, toml::Value)>,
+    _: ReloadPluginsArgs,
+) -> Result<()> {
+    if !overrides.is_empty() {
+        bail!(
+            "`codex plugin reload` does not support `-c/--config` overrides; update persisted config and rerun"
+        );
+    }
+    codex_app_server_daemon::ensure_remote_control_started()
+        .await
+        .context("failed to start app-server remote control")?;
+    let codex_home = find_codex_home().context("failed to resolve CODEX_HOME")?;
+    let socket_path = codex_app_server_client::app_server_control_socket_path(codex_home.as_path())
+        .context("failed to resolve app-server control socket path")?;
+    let client = RemoteAppServerClient::connect(RemoteAppServerConnectArgs {
+        endpoint: RemoteAppServerEndpoint::UnixSocket { socket_path },
+        client_name: "codex-cli".to_string(),
+        client_version: env!("CARGO_PKG_VERSION").to_string(),
+        experimental_api: true,
+        opt_out_notification_methods: Vec::new(),
+        channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
+    })
+    .await
+    .context("failed to connect to app-server control socket")?;
+    let _: McpServerRefreshResponse = client
+        .request_typed(ClientRequest::McpServerRefresh {
+            request_id: RequestId::Integer(1),
+            params: None,
+        })
+        .await
+        .context("config/mcpServer/reload failed")?;
+    client
+        .shutdown()
+        .await
+        .context("failed to close app-server control socket")?;
+
+    println!("Reloaded Codex's local installed-plugin state from disk/cache.");
+    println!(
+        "Updated plugins will be picked up in new threads. Loaded threads queue plugin-backed MCP server refresh for their next active turn."
     );
 
     Ok(())

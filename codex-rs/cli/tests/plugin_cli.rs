@@ -294,6 +294,40 @@ async fn plugin_remove_works_after_marketplace_is_removed() -> Result<()> {
 }
 
 #[tokio::test]
+async fn plugin_reload_command_help_uses_singular_plugin_name() -> Result<()> {
+    let codex_home = TempDir::new()?;
+
+    codex_command(codex_home.path())?
+        .args(["plugin", "reload", "--help"])
+        .assert()
+        .success()
+        .stdout(contains("Usage: codex plugin reload"))
+        .stdout(contains(
+            "Reload Codex's local installed-plugin state from disk/cache",
+        ))
+        .stdout(contains("Updated plugins are available for new threads"))
+        .stdout(contains("next active turn"))
+        .stdout(contains("does not support `-c/--config` overrides"));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn plugin_reload_rejects_config_overrides() -> Result<()> {
+    let codex_home = TempDir::new()?;
+
+    codex_command(codex_home.path())?
+        .args(["-c", "model=o3", "plugin", "reload"])
+        .assert()
+        .failure()
+        .stderr(contains(
+            "`codex plugin reload` does not support `-c/--config` overrides",
+        ));
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn plugin_add_rejects_cached_plugins_without_authorizing_marketplace_snapshot() -> Result<()>
 {
     let (codex_home, _source) = setup_local_marketplace()?;
