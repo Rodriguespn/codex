@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -31,7 +32,7 @@ use codex_utils_cli::format_env_display;
 /// Subcommands:
 /// - `list`   — list configured servers (with `--json`)
 /// - `get`    — show a single server (with `--json`)
-/// - `add`    — add a server launcher entry to `~/.codex/config.toml`
+/// - `add`    — add a server launcher entry to `~/.codex/config.toml` (or project `.codex/config.toml` with `--scoped`)
 /// - `remove` — delete a server entry
 /// - `login`  — authenticate with MCP server using OAuth
 /// - `logout` — remove OAuth credentials for MCP server
@@ -76,6 +77,12 @@ pub struct GetArgs {
 pub struct AddArgs {
     /// Name for the MCP server configuration.
     pub name: String,
+
+    /// Write the server entry to the project-local `.codex/config.toml`
+    /// (resolved from the nearest git root, or the current directory) instead
+    /// of the global `~/.codex/config.toml`.
+    #[arg(long, short = 's')]
+    pub scoped: bool,
 
     #[command(flatten)]
     pub transport_args: AddMcpTransportArgs,
@@ -250,12 +257,26 @@ async fn run_add(config_overrides: &CliConfigOverrides, add_args: AddArgs) -> Re
 
     let AddArgs {
         name,
+        scoped,
         transport_args,
     } = add_args;
 
     validate_server_name(&name)?;
 
-    let codex_home = find_codex_home().context("failed to resolve CODEX_HOME")?;
+    // When --scoped, resolve the nearest git root (or cwd) and use its
+    // `.codex/` folder; otherwise fall back to the global CODEX_HOME.
+    let codex_home = if scoped {
+        let project_root = find_project_root_for_scoped_config()?;
+        let dot_codex = project_root.join(".codex");
+        std::fs::create_dir_all(&dot_codex).with_context(|| {
+            format!("failed to create project config dir {}", dot_codex.display())
+        })?;
+        codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&dot_codex)
+            .with_context(|| format!("failed to resolve {}", dot_codex.display()))?
+    } else {
+        find_codex_home().context("failed to resolve CODEX_HOME")?
+    };
+
     let mut servers = load_global_mcp_servers(&codex_home)
         .await
         .with_context(|| format!("failed to load MCP servers from {}", codex_home.display()))?;
@@ -325,7 +346,14 @@ async fn run_add(config_overrides: &CliConfigOverrides, add_args: AddArgs) -> Re
         .await
         .with_context(|| format!("failed to write MCP servers to {}", codex_home.display()))?;
 
-    println!("Added global MCP server '{name}'.");
+    if scoped {
+        println!(
+            "Added project-scoped MCP server '{name}' to {}.",
+            codex_home.join("config.toml").display()
+        );
+    } else {
+        println!("Added global MCP server '{name}'.");
+    }
 
     match oauth_login_support(&transport).await {
         McpOAuthLoginSupport::Supported(oauth_config) => {
@@ -903,6 +931,19 @@ async fn run_get(config_overrides: &CliConfigOverrides, get_args: GetArgs) -> Re
     println!("  remove: codex mcp remove {}", get_args.name);
 
     Ok(())
+}
+
+/// Walk up from the current working directory looking for a `.git` directory.
+/// Returns the directory that contains `.git` (i.e. the repository root), or
+/// the current working directory if no git root is found.
+fn find_project_root_for_scoped_config() -> Result<std::path::PathBuf> {
+    let cwd = std::env::current_dir().context("failed to read current working directory")?;
+    for ancestor in cwd.ancestors() {
+        if ancestor.join(".git").exists() {
+            return Ok(ancestor.to_path_buf());
+        }
+    }
+    Ok(cwd)
 }
 
 fn parse_env_pair(raw: &str) -> Result<(String, String), String> {

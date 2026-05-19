@@ -226,3 +226,142 @@ async fn add_cant_add_command_and_url() -> Result<()> {
 
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// --scoped / -s tests
+// ---------------------------------------------------------------------------
+
+/// Create a minimal git repo (just a `.git` directory) so the scoped-config
+/// logic recognises `dir` as a project root.
+fn init_git_repo(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir.join(".git"))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn add_scoped_writes_to_project_dot_codex() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let project_root = TempDir::new()?;
+    init_git_repo(project_root.path())?;
+
+    let mut add_cmd = codex_command(codex_home.path())?;
+    add_cmd
+        .current_dir(project_root.path())
+        .args(["mcp", "add", "--scoped", "docs", "--", "echo", "hello"])
+        .assert()
+        .success()
+        .stdout(contains("Added project-scoped MCP server 'docs'"));
+
+    // Server must appear in the project-local .codex, not global CODEX_HOME.
+    let project_dot_codex = project_root.path().join(".codex");
+    let project_servers = load_global_mcp_servers(&project_dot_codex).await?;
+    assert_eq!(project_servers.len(), 1);
+    let docs = project_servers.get("docs").expect("server should exist");
+    match &docs.transport {
+        McpServerTransportConfig::Stdio {
+            command,
+            args,
+            env,
+            env_vars,
+            cwd,
+        } => {
+            assert_eq!(command, "echo");
+            assert_eq!(args, &vec!["hello".to_string()]);
+            assert!(env.is_none());
+            assert!(env_vars.is_empty());
+            assert!(cwd.is_none());
+        }
+        other => panic!("unexpected transport: {other:?}"),
+    }
+    assert!(docs.enabled);
+
+    // Global config must remain untouched.
+    let global_servers = load_global_mcp_servers(codex_home.path()).await?;
+    assert!(global_servers.is_empty(), "global config should be empty");
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn add_scoped_short_flag_works() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let project_root = TempDir::new()?;
+    init_git_repo(project_root.path())?;
+
+    let mut add_cmd = codex_command(codex_home.path())?;
+    add_cmd
+        .current_dir(project_root.path())
+        .args(["mcp", "add", "-s", "tool", "--", "my-server"])
+        .assert()
+        .success()
+        .stdout(contains("Added project-scoped MCP server 'tool'"));
+
+    let project_dot_codex = project_root.path().join(".codex");
+    let project_servers = load_global_mcp_servers(&project_dot_codex).await?;
+    assert_eq!(project_servers.len(), 1);
+    assert!(project_servers.contains_key("tool"));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn add_scoped_without_git_falls_back_to_cwd() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let project_root = TempDir::new()?;
+    // No .git directory — should fall back to using project_root as project root.
+
+    let mut add_cmd = codex_command(codex_home.path())?;
+    add_cmd
+        .current_dir(project_root.path())
+        .args(["mcp", "add", "--scoped", "fallback", "--", "run-server"])
+        .assert()
+        .success()
+        .stdout(contains("Added project-scoped MCP server 'fallback'"));
+
+    let project_dot_codex = project_root.path().join(".codex");
+    let project_servers = load_global_mcp_servers(&project_dot_codex).await?;
+    assert_eq!(project_servers.len(), 1);
+
+    // Global config still untouched.
+    let global_servers = load_global_mcp_servers(codex_home.path()).await?;
+    assert!(global_servers.is_empty());
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn add_scoped_http_server_writes_to_project_dot_codex() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let project_root = TempDir::new()?;
+    init_git_repo(project_root.path())?;
+
+    let mut add_cmd = codex_command(codex_home.path())?;
+    add_cmd
+        .current_dir(project_root.path())
+        .args([
+            "mcp",
+            "add",
+            "--scoped",
+            "remote",
+            "--url",
+            "https://example.com/mcp",
+        ])
+        .assert()
+        .success()
+        .stdout(contains("Added project-scoped MCP server 'remote'"));
+
+    let project_dot_codex = project_root.path().join(".codex");
+    let project_servers = load_global_mcp_servers(&project_dot_codex).await?;
+    let remote = project_servers.get("remote").expect("server should exist");
+    match &remote.transport {
+        McpServerTransportConfig::StreamableHttp { url, .. } => {
+            assert_eq!(url, "https://example.com/mcp");
+        }
+        other => panic!("unexpected transport: {other:?}"),
+    }
+
+    let global_servers = load_global_mcp_servers(codex_home.path()).await?;
+    assert!(global_servers.is_empty());
+
+    Ok(())
+}
